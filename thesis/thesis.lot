@@ -1,0 +1,47 @@
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\contentsline {table}{\numberline {2.1}{\ignorespaces Evolution of Intrusion Detection Paradigms}}{16}{table.caption.9}%
+\contentsline {table}{\numberline {2.2}{\ignorespaces Comparative Analysis of Spatio-Temporal NIDS Architectures}}{17}{table.caption.10}%
+\contentsline {table}{\numberline {2.3}{\ignorespaces Systematic Research Gap Analysis and Thesis Contributions}}{18}{table.caption.11}%
+\addvspace {10\p@ }
+\contentsline {table}{\numberline {3.1}{\ignorespaces Gotham IoT Dataset Specifications}}{20}{table.caption.12}%
+\contentsline {table}{\numberline {3.2}{\ignorespaces NF-ToN-IoT-v3 Dataset Specifications}}{21}{table.caption.13}%
+\contentsline {table}{\numberline {3.3}{\ignorespaces NF-BoT-IoT-v3 Dataset Specifications}}{22}{table.caption.14}%
+\contentsline {table}{\numberline {3.4}{\ignorespaces Cross-Dataset Operational Triad Comparison}}{23}{table.caption.15}%
+\contentsline {table}{\numberline {3.5}{\ignorespaces Chronological Block Partition Class Distribution}}{24}{table.caption.16}%
+\addvspace {10\p@ }
+\contentsline {table}{\numberline {4.1}{\ignorespaces Pipeline Tensor Transformation and Dimensionality Flow}}{32}{table.caption.23}%
+\contentsline {table}{\numberline {4.2}{\ignorespaces Node Feature Specifications}}{34}{table.caption.25}%
+\contentsline {table}{\numberline {4.3}{\ignorespaces Edge Feature Specifications}}{34}{table.caption.26}%
+\contentsline {table}{\numberline {4.4}{\ignorespaces Graph-Level Structural Metric Taxonomy}}{35}{table.caption.27}%
+\contentsline {table}{\numberline {4.5}{\ignorespaces GAT Encoder Parameters}}{36}{table.caption.28}%
+\contentsline {table}{\numberline {4.6}{\ignorespaces MoCo Pretraining Parameters}}{38}{table.caption.30}%
+\contentsline {table}{\numberline {4.7}{\ignorespaces BYOL Pretraining Parameters}}{39}{table.caption.31}%
+\contentsline {table}{\numberline {4.8}{\ignorespaces TFT Hyperparameter Configuration}}{41}{table.caption.32}%
+\contentsline {table}{\numberline {4.9}{\ignorespaces Three-Tier Grounded Explainable AI Hierarchy}}{44}{table.caption.35}%
+\contentsline {table}{\numberline {4.10}{\ignorespaces MC-STGAT-IDS End-to-End Training and Optimization Protocol}}{50}{table.caption.38}%
+\addvspace {10\p@ }
+\contentsline {table}{\numberline {5.1}{\ignorespaces Compute Environment and Software Dependencies}}{51}{table.caption.39}%
+\contentsline {table}{\numberline {5.2}{\ignorespaces Decision Threshold Provenance and Validation Calibration Matrix}}{54}{table.caption.40}%
+\contentsline {table}{\numberline {5.3}{\ignorespaces Baseline Models Evaluated Across Benchmarks}}{55}{table.caption.41}%
+\contentsline {table}{\numberline {5.4}{\ignorespaces Baseline Implementation and Training Protocol Specifications}}{56}{table.caption.42}%
+\contentsline {table}{\numberline {5.5}{\ignorespaces Statistical Confidence Intervals for Intrusion Miss Rates}}{58}{table.caption.43}%
+\addvspace {10\p@ }
+\contentsline {table}{\numberline {6.1}{\ignorespaces Gotham IoT Kill Chain Benchmark Performance Matrix}}{62}{table.caption.44}%
+\contentsline {table}{\numberline {6.2}{\ignorespaces NF-ToN-IoT-v3 Enterprise Benchmark Performance Matrix}}{64}{table.caption.48}%
+\contentsline {table}{\numberline {6.3}{\ignorespaces NF-BoT-IoT-v3 Volumetric Benchmark Performance Matrix}}{66}{table.caption.49}%
+\contentsline {table}{\numberline {6.4}{\ignorespaces Comparative Performance Matrix of Tabular and Recurrent Baselines}}{69}{table.caption.51}%
+\contentsline {table}{\numberline {6.5}{\ignorespaces Phase 2 Self-Supervised Representation Diagnostics}}{70}{table.caption.52}%
+\contentsline {table}{\numberline {6.6}{\ignorespaces Phase 3 End-to-End Fine-Tuned Performance Across Architectures}}{72}{table.caption.54}%
+\contentsline {table}{\numberline {6.7}{\ignorespaces Proposed MC-STGAT-IDS Classwise Sequence Attribution Breakdown}}{76}{table.caption.57}%
+\contentsline {table}{\numberline {6.8}{\ignorespaces Per-Family Linear-Probe Attribution on Phase 2 Snapshot Representations}}{80}{table.caption.60}%
+\contentsline {table}{\numberline {6.9}{\ignorespaces Empirical Attention Diagnostics and Sequence Permutation Ablation}}{81}{table.caption.61}%
+\contentsline {table}{\numberline {6.10}{\ignorespaces Integrated Gradients Feature Reliance on Gotham IoT Test Partition}}{83}{table.caption.62}%
+\contentsline {table}{\numberline {6.11}{\ignorespaces Traffic Regime Map and Architectural Recommendations}}{85}{table.caption.64}%
+\contentsline {table}{\numberline {6.12}{\ignorespaces Controlled Architectural Component Attribution and Ablation Summary}}{88}{table.caption.65}%
+\contentsline {table}{\numberline {6.13}{\ignorespaces Cross-Dataset Zero-Shot Transfer Matrix}}{89}{table.caption.66}%
+\contentsline {table}{\numberline {6.14}{\ignorespaces Spatial Encoder Objective Ablation}}{91}{table.caption.67}%
+\addvspace {10\p@ }
+\contentsline {table}{\numberline {7.1}{\ignorespaces Comprehensive Component Contribution and Ablation Summary}}{96}{table.caption.68}%
+\contentsline {table}{\numberline {7.2}{\ignorespaces Operational SOC Deployment Trade-Offs and Failure-Mode Mitigations}}{101}{table.caption.69}%
+\addvspace {10\p@ }

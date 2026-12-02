@@ -1,0 +1,4 @@
+$pdf_mode = 5;
+$post_mode = 0;
+$dvi_mode = 0;
+$xelatex = 'xelatex -synctex=1 -interaction=nonstopmode %O %S';
