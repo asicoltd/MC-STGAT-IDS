@@ -1,0 +1,654 @@
+% =============================================================
+% Chapter 4: Methodology — MC-STGAT-IDS Five-Stage Pipeline
+% =============================================================
+\chapter{Methodology}
+\label{chap:methodology}
+
+The MC-STGAT-IDS framework comprises five operational stages for the processing of raw network traffic: dynamic graph construction, spatial GAT encoding with MoCo v2 contrastive pre-training, Dense Spatio-Temporal Highway sequence modeling, joint multi-task classification and axiomatically grounded explainable AI. All architectural components and training hyperparameters are specified with exact empirical values.
+
+\section{Pipeline Overview}
+
+The MC-STGAT-IDS framework consists of five sequential stages, illustrated in Figure \ref{fig:pipeline_overview}:
+
+\begin{enumerate}
+    \item \textbf{Dynamic Graph Construction:} Raw network telemetry is segmented via a 10-second sliding window with 1-second stride into temporal sequences of dynamic graph snapshots ($L = 10$).
+    \item \textbf{Spatial GAT Encoding + SSL Pretraining:} A 3-layer Graph Attention Network (GAT) with additive edge-attribute attention is pretrained via Momentum Contrast (MoCo v2) with a 4,096-sample negative queue to extract invariant spatial topology representations without label supervision.
+    \item \textbf{Dense Spatio-Temporal Highway Sequence Modeling:} Snapshot graph representations are processed through a 2-layer Bidirectional GRU (BiGRU) and multi-head self-attention augmented with multi-scale Dense Highway bypass conduits ($h_{\text{snap}}, h_{\text{max}}, h_{\text{mean}}, h_{\text{vel}}$) to mitigate temporal low-pass dilution during instantaneous flood attacks.
+    \item \textbf{Joint Multi-Task Classification:} Line-rate binary intrusion detection (focal-modulated weighted binary cross-entropy with $\text{pos\_weight} = 3$, $\gamma = 2.0$, $\alpha = 0.25$) and fine-grained multi-class attack attribution (focal loss \cite{lin2017focal} with $\gamma = 2.0$, $\alpha = 0.25$) are executed jointly via shared and specialized output heads.
+    \item \textbf{Axiomatic Grounded Explainable AI (XAI):} Path-integral Integrated Gradients applied to input graph features provide attribution scores whose completeness deficit is monitored numerically, complementing the diffuse temporal attention distribution.
+\end{enumerate}
+
+
+To provide an exact engineering reference for reproducibility and deployment, Table~\ref{tab:pipeline_tensor_flow} traces the end-to-end tensor transformations, dimensionality transitions, and mathematical operations across all five pipeline stages for a mini-batch of size $B$.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{0.92}
+\setlength{\tabcolsep}{2.5pt}
+\caption{Pipeline Tensor Transformation and Dimensionality Flow}
+\label{tab:pipeline_tensor_flow}
+
+\begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash\bfseries}p{2.5cm} >{\raggedright\arraybackslash}p{2.3cm} >{\raggedright\arraybackslash}p{2.4cm} >{\raggedright\arraybackslash}p{2.4cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Pipeline Stage} & \textbf{Component / Module} & \textbf{Input Tensor Shape} & \textbf{Output Tensor Shape} & \textbf{Mathematical Operation / Function} \\
+\midrule
+\multirow{3}{2.2cm}{\raggedright\textbf{Stage 1:\\Dynamic\\Ingestion}} 
+& Sliding Window Slicer & Raw Flow Records / PCAP & $L=10$ Snapshot Graphs & $T_{\text{win}}=10$\,s, Stride $S=1$\,s sliding window segmentation \\
+& Node Feature Extraction & Snapshot Graph Sequence \newline $\{G_{t-L+1},$ \newline $\dots, G_t\}$ & $X \in$ \newline $\mathbb{R}^{B \times L \times |V_t| \times 7}$ & Outbound packet count (\texttt{out\_pkts}), byte volume (\texttt{out\_bytes}), mean packet size (\texttt{out\_mean\_pkt\_size}), and TCP flags \\
+& Edge Feature Extraction & Topology Edges $E_t$ & $E_{\text{attr},t} \in$ \newline $\mathbb{R}^{B \times L \times |E_t| \times 10}$ & Flow packet/byte stats, ports, TCP control flags \\
+\midrule
+\multirow{3}{2.2cm}{\raggedright\textbf{Stage 2:\\Spatial\\Encoding}} 
+& 3-Layer GAT Encoder & $X_t, E_{\text{attr},t}, \mathcal{E}_t$ & $H_v^{(3)} \in$ \newline $\mathbb{R}^{B \times L \times |V_t| \times 128}$ & Multi-head attention with additive edge-attribute projection \\
+& Global Graph Readout & $H_v^{(3)}$ & $h_t \in \mathbb{R}^{B \times L \times 128}$ & Gated attention pooling (GlobalAttention): $\sum_v \alpha_v h_v$ \\
+& MoCo v2 Projection Head & Per-snapshot $h_t \in \mathbb{R}^{B \times 128}$ & $q_t, k_t \in \mathbb{R}^{B \times 64}$ & 2-layer MLP applied per snapshot; InfoNCE loss against $K=4,096$ queue \\
+\midrule
+\multirow{5}{2.2cm}{\raggedright\textbf{Stage 3:\\Spatio-\\Temporal}} 
+& Variable Selection (VSN) & $H \in \mathbb{R}^{B \times L \times 128}$, \newline $s \in \mathbb{R}^{B \times L \times 28}$ & $\tilde{H} \in \mathbb{R}^{B \times L \times 128}$ & Feature gating via GRN and Softmax sparse selection weights over modalities \\
+& Recurrent Backbone & $\tilde{H} \in \mathbb{R}^{B \times L \times 128}$ & $H_{\text{seq}} \in \mathbb{R}^{B \times L \times 128}$ & 2-Layer Bidirectional GRU (hidden dim 64 per direction) \\
+& Interpretable Attention & $H_{\text{seq}} \in \mathbb{R}^{B \times L \times 128}$ & $c_{\text{attn}} \in \mathbb{R}^{B \times 128}$ & Multi-Head Self-Attention ($M=2$ heads, $d_k=64$) with normalized context weights \\
+& Dense Highway Conduits & $H \in \mathbb{R}^{B \times L \times 128}$ & $h_{\text{highway}} \in \mathbb{R}^{B \times 128}$ & Concat $[h_{\text{snap}} \,\|\, h_{\text{max}} \,\|\, h_{\text{mean}} \,\|\, h_{\text{vel}}] \to$ GRN mixer with projection $W_{\text{proj}}(512 \to 128)$ \\
+& \textbf{Highway Fusion} & $h_{\text{TFT}}, h_{\text{highway}} \in \mathbb{R}^{B \times 128}$ & $h_{\text{fused}} \in \mathbb{R}^{B \times 128}$ & LayerNorm($h_{\text{TFT}} + h_{\text{highway}}$) (Eq.~\ref{eq:highway_fused}) \\
+\midrule
+\multirow{2}{2.2cm}{\raggedright\textbf{Stage 4:\\Joint\\Heads}} 
+& Binary Intrusion Head & $h_{\text{fused}} \in \mathbb{R}^{B \times 128}$ & $\hat{y}_{\text{bin}} \in \mathbb{R}^{B \times 1}$ & $\text{Sigmoid}(\text{MLP}(128 \to 64 \to 1))$ with focal BCE ($\text{pos\_weight} = 3$) \\
+& Multi-Class Attack Head & $h_{\text{fused}} \in \mathbb{R}^{B \times 128}$ & $\hat{y}_{\text{mc}} \in \mathbb{R}^{B \times K}$ & $\text{Softmax}(\text{MLP}(128 \to 64 \to K))$ with focal softmax CE ($\gamma = 2.0, \alpha = 0.25$) \\
+\midrule
+\multirow{3}{2.2cm}{\raggedright\textbf{Stage 5:\\Axiomatic\\XAI}} 
+& Attention Diagnostics & Attention Logits & $\alpha \in \mathbb{R}^{B \times L}$, \newline $\mathcal{H} \in \mathbb{R}^{B}$ & Attention entropy $\mathcal{H} = -\sum \alpha_i \ln \alpha_i$ (temporal dispersion) \\
+& VSN Feature Importance & VSN Gating Scores & $w_{\text{vsn}} \in$ \newline $\mathbb{R}^{B \times L \times 128}$ & Gated feature importance scores across temporal trajectory \\
+& Integrated Gradients (IG) & Input Graph \& Model & $\text{Attr}(X) \in$ \newline $\mathbb{R}^{B \times L \times |V| \times 7}$ & 50-step Riemann path integrals (approximate numerical completeness) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Stage 1: Dynamic Graph Construction}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/redesigned/fig4_2_stage1_graph_ingestion.png}
+\caption{Stage 1: Dynamic Graph Ingestion and Construction Pipeline}
+\label{fig:stage1_graph_ingestion}
+\end{figure}
+
+\subsection{Multi-Window Graph Slicing}
+
+Raw network traffic (flow records or PCAP captures) is processed through a sliding window mechanism:
+
+\begin{definition}[Temporal Graph Sequence]
+Given raw traffic data $D$, a temporal graph sequence is defined as:
+$$\mathcal{G} = \{G_{t_0}, G_{t_0+1}, \dots, G_{t_0+L-1}\}$$
+where each snapshot graph $G_t = (V_t, E_t, X_t, E_{\text{attr},t})$ is constructed from the traffic in the window $[t - T_{\text{win}} + 1, t]$.
+\end{definition}
+
+\textbf{Parameters:}
+\begin{itemize}
+    \item Window size: $T_{\text{win}} = 10$ seconds
+    \item Stride: $S = 1$ second
+    \item Sequence length: $L = 10$ temporal steps
+    \item Each window $[t-9, t]$ produces a snapshot graph for step $t$
+\end{itemize}
+
+\textbf{Implementation:} For each 10-second window, the system extracts flow-level features, identifies the nodes (IP hosts / IoT devices) and edges (directed communications), and builds the adjacency matrices from the flows observed. The sliding window is 10 seconds with a 1-second stride so that the windows overlap and no temporal information is lost.
+
+\subsection{Graph Connectivity and Edge Sparsity}
+The snapshot graph is deliberately sparse as the flow records are aggregated on a per-10s-window basis. Only host pairs that have had at least one flow observed will have a directed edge between them. This sparsity is a property of the telemetry itself (not a result of sampling) and accurately reflects the true communication topology. Isolated hosts will appear as degree-zero vertices, and GlobalAttention pooling will still be able to represent them. No edge imputation is performed so as to avoid creating an artificially dense topology.
+
+\subsection{Feature Extraction}
+
+\subsubsection{Node Features}
+
+Each node (host/device) is characterized by 7 features:
+
+\begin{table}[htbp]
+\centering
+\small
+\renewcommand{\arraystretch}{1.02}
+\caption{Node Feature Specifications}
+\label{tab:node_features}
+
+\begin{tabularx}{0.95\textwidth}{@{} >{\ttfamily\bfseries}p{3.6cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textnormal{\textbf{Feature Identifier}} & \textbf{Operational Description} \\
+\midrule
+out\_pkts & Outbound packet count within the 10\,s window \\
+out\_bytes & Outbound byte volume within the window \\
+out\_mean\_pkt\_size & Mean outbound packet size (bytes) \\
+out\_syn\_ratio & Fraction of outbound packets carrying the SYN flag \\
+out\_ack\_ratio & Fraction of outbound packets carrying the ACK flag \\
+out\_rst\_ratio & Fraction of outbound packets carrying the RST flag \\
+out\_fin\_ratio & Fraction of outbound packets carrying the FIN flag \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsubsection{Edge Features}
+
+Directed edges between nodes carry 10 features:
+
+\begin{table}[htbp]
+\centering
+\small
+\renewcommand{\arraystretch}{1.02}
+\caption{Edge Feature Specifications}
+\label{tab:edge_features}
+
+\begin{tabularx}{0.95\textwidth}{@{} >{\ttfamily\bfseries}p{3.6cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textnormal{\textbf{Feature Identifier}} & \textbf{Operational Description} \\
+\midrule
+n\_pkts & Packet count across connection \\
+n\_bytes & Byte volume across connection \\
+dur & Connection duration (seconds) \\
+pkt\_size\_mean & Mean packet size \\
+flag\_syn & SYN flag presence (binary) \\
+flag\_ack & ACK flag presence (binary) \\
+flag\_fin & FIN flag presence (binary) \\
+flag\_rst & RST flag presence (binary) \\
+flag\_psh & PSH flag presence (binary) \\
+proto & Protocol identifier (encoded) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsubsection{Graph Structural Metrics}
+
+Per-snapshot structural graph features provide global topological information via 28 graph-level metrics. These 28 structural features completely bypass the Stage 2 spatial GAT message passing. They are fed directly into the Stage 3 TFT Variable Selection Network (VSN), where they are used to dynamically weight the global topological state against the local node embeddings. Table \ref{tab:structural_metrics_families} lists the 28 metrics across their five mathematical families.
+
+\begin{table}[H]
+\centering
+\caption{Graph-Level Structural Metric Taxonomy}
+\label{tab:structural_metrics_families}
+\begin{tabularx}{\textwidth}{@{} >{\bfseries}p{3.2cm} c >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Metric Family} & \textbf{Count} & \textbf{Mathematical Characterization and Operational Scope} \\
+\midrule
+Degree Distribution Moments & 6 & In-degree and out-degree empirical distribution moments: mean, variance, and skewness ($\mu_{\text{in}}, \sigma^2_{\text{in}}, \gamma_{\text{in}}, \mu_{\text{out}}, \sigma^2_{\text{out}}, \gamma_{\text{out}}$) capturing fan-in / fan-out asymmetries. \\
+Density and Connectivity & 5 & Graph edge density $\rho = |\mathcal{E}| / (|\mathcal{V}|(|\mathcal{V}|-1))$, dyad reciprocity, self-loop count, connected components count, and normalized size of the giant component. \\
+Clustering and Transitivity & 4 & Global clustering coefficient, average local clustering coefficient, network transitivity ratio, and total closed triangle count. \\
+Spectral Properties & 6 & Top-3 adjacency matrix eigenvalues ($\lambda_1, \lambda_2, \lambda_3$), spectral radius, spectral gap ($\lambda_1 - \lambda_2$), and algebraic connectivity approximation (second smallest Laplacian eigenvalue $\mu_2$). \\
+Centrality and Modularity & 7 & PageRank mean and variance, Hub and Authority score approximations, betweenness centrality mean and maximum, and Girvan--Newman modularity $Q$. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Normalization}
+
+Feature normalization is performed using statistics derived entirely from the training set. Standard z-score normalization ($z = (x - \mu)/\sigma$) is used on all continuous node and edge features. The means $\mu_j$ and standard deviations $\sigma_j$ are computed on the training set alone and are then frozen for validation and test inference (to prevent data leakage):
+
+$$x'_{i,j} = \frac{x_{i,j} - \mu_j}{\sigma_j}$$
+
+where $\mu_j$ and $\sigma_j$ are the training set mean and standard deviation for feature $j$. The resulting normalization parameters are saved for strictly reproducible deployment.
+
+\section{Stage 2: Spatial GAT Encoding with MoCo Contrastive Pretraining}
+
+\subsection{GAT Encoder Architecture}
+
+The spatial encoder is a 3-layer GAT network \cite{velickovic2018graph} which operates purely on the 7 node features and 10 edge features of each graph snapshot $G_t$. The 28-dimensional vector of structural metrics goes straight to Stage 3 and is fed into the TFT Variable Selection Network (VSN) without going through the GAT encoder at all. The exact specification of the encoder is as follows:
+
+\begin{definition}[GAT Encoder]
+\begin{equation}
+h_v^{(l)} = \sigma\left(\text{LayerNorm}\left(\sum_{u \in \mathcal{N}(v)} \alpha_{vu}^{(l)} W^{(l)} h_u^{(l-1)} + b^{(l)}\right)\right)
+\end{equation}
+where the attention coefficient $\alpha _{vu}^{(l)}$ is computed through the GAT mechanism:
+\begin{equation}
+\label{eq:gat_edge}
+e_{vu}^{(l)} = \text{LeakyReLU}\left(\mathbf{a}_{\text{src}}^{(l)\top} W^{(l)} h_v^{(l-1)} + \mathbf{a}_{\text{dst}}^{(l)\top} W^{(l)} h_u^{(l-1)} + \mathbf{a}_{\text{edge}}^{(l)\top} W_e^{(l)} E_{vu}\right)
+\end{equation}
+\begin{equation}
+\alpha_{vu}^{(l)} = \frac{\exp(e_{vu}^{(l)})}{\sum_{k \in \mathcal{N}(v)} \exp(e_{vk}^{(l)})}
+\end{equation}
+\end{definition}
+
+The projection vectors in Equation~\ref{eq:gat_edge} correspond directly to the original formulation of Equation~\ref{eq:gat_static} from Chapter~\ref{chap:lit_review}. $\mathbf{a}_{\text{src}} \equiv a_1$ projects the query host $h_v$, $\mathbf{a}_{\text{dst}} \equiv a_2$ projects the candidate neighbor key $h_u$, and $\mathbf{a}_{\text{edge}} \equiv a_3$ projects the edge attributes $E_{vu}$ (noting that in our formulation $\mathbf{a}_{\text{src}}$ indexes the query destination vertex $v$ while $\mathbf{a}_{\text{dst}}$ indexes the candidate source neighbor $u$, adopting query-key attention rather than the internal message-passing edge directionality of PyTorch Geometric). Since the projection vectors are added inside the LeakyReLU non-linearity, each of the query, key, and edge attributes can independently modulate the pre-softmax score without introducing a query-conditioned interaction between node representations.
+
+\begin{table}[htbp]
+\centering
+\small
+\renewcommand{\arraystretch}{1.02}
+\caption{GAT Encoder Parameters}
+\label{tab:gat_params}
+
+\begin{tabularx}{0.95\textwidth}{@{} >{\bfseries}p{3.6cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+Parameter & Value \\
+\midrule
+Input node features & 7 (continuous host flow attributes) \\
+Input edge features & 10 (flow direction, packets, bytes, flags) \\
+Structural metrics input & Bypasses GAT (28 descriptors feed TFT VSN directly) \\
+Number of layers & 3 \\
+Number of attention heads & 4 \\
+Latent dimension $D$ & 128 \\
+Edge-attribute integration & Additive projection at every layer \\
+Activation & ELU \\
+Dropout & 0.3 \\
+Normalization & LayerNorm (post-aggregation) \\
+Pooling & GlobalAttention \\
+Output dimension & 128 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Key architectural decisions:}
+\begin{itemize}
+    \item \textbf{Edge-attribute integration:} Edge features are fed into the attention score via a separate additive projection rather than concatenation. Following the PyTorch Geometric \texttt{GATConv} formulation with \texttt{edge\_dim} set, the score in Equation~\eqref{eq:gat_edge} comprises three distinct terms so that each of the query, key, and edge attributes can independently bias the pre-softmax score.
+    \item \textbf{GlobalAttention pooling:} The graph-level embedding is computed via attention-based pooling of the node embeddings.
+    \item \textbf{Dropout rate:} $p = 0.3$, selected via a validation Macro-F1 grid search over $p \in \{0.1, 0.2, 0.3, 0.5\}$ on Gotham IoT, providing effective regularization against co-adaptation across the input feature space (7 node and 10 edge telemetry dimensions) without destabilizing attention weight normalization. The baseline architectures (MLP, GCN, Supervised GATv2, GraphSAGE, E-GraphSAGE) did not receive the same grid search tuning budget; they were evaluated using their canonical published default hyperparameters and a fixed 40-epoch budget. This asymmetry in hyperparameter tuning is explicitly stated and formally analyzed in the Threats to Validity (Section~\ref{sec:threats_validity}).
+    \item \textbf{LayerNorm placement:} Applied post-aggregation prior to the non-linear activation to normalize latent feature variances across nodes of disparate degree cardinality, thereby stabilizing gradient flow through the deep message-passing layers.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/redesigned/fig4_3_stage2_gat_moco.png}
+\caption{Stage 2: GAT Encoder with MoCo Pretraining Framework}
+\label{fig:gat_moco}
+\end{figure}
+
+\subsection{MoCo Contrastive Pretraining}
+
+\subsubsection{MoCo v2 Adaptation for Graphs}
+
+The Momentum Contrast (MoCo) framework \cite{he2020moco, chen2020mocov2} is adapted for graph-structured data as follows:
+
+\begin{definition}[MoCo Contrastive Loss for Graphs]
+Given two augmented views of graph G (q and k), the InfoNCE contrastive loss \cite{oord2018representation} is:
+\begin{equation}
+\label{eq:infonce}
+\mathcal{L}_{\text{InfoNCE}} = -\log \frac{\exp(\operatorname{sim}(q, k^+) / \tau)}{\exp(\operatorname{sim}(q, k^+) / \tau) + \sum_{j=1}^{K} \exp(\operatorname{sim}(q, k^-_j) / \tau)}
+\end{equation}
+where $\operatorname{sim}(\cdot, \cdot)$ is cosine similarity, $\tau = 0.07$ is the temperature, K = 4,096 is the queue size, $k^+$ is the single positive key generated by the momentum encoder, and $k^-_j$ are the K negative keys drawn from the dynamic memory queue.
+\end{definition}
+
+\begin{table}[H]
+\centering
+\caption{MoCo Pretraining Parameters}
+\label{tab:moco_params}
+\begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash}p{4.2cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Parameter} & \textbf{Value} \\
+\midrule
+Queue size $K$ & 4,096 \\
+Temperature $\tau$ & 0.07 \\
+EMA momentum $\mu$ & 0.999 \\
+Loss function & InfoNCE \\
+Encoder architecture & GAT ($D=128$, 4 heads, 3 layers) \\
+Graph augmentations & Edge drop ($p=0.05$), node mask ($p=0.25$), edge mask ($p=0.05$), \\
+                    & node drop ($p=0.05$), subgraph sample ($s=0.85$) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Pretraining process:
+\begin{enumerate}
+    \item Generate two stochastic augmented views of each input graph using the calibrated empirical augmentation parameters: size-aware edge dropout ($p_{\text{edge}} = 0.05$), node feature masking ($p_{\text{feat}} = 0.25$), edge feature masking ($p_{\text{edge\_feat}} = 0.05$), node dropout ($p_{\text{node}} = 0.05$), and random subgraph sampling ($s = 0.85$), uniformly deployed across all three benchmark datasets. Queue size $K = 4{,}096$ and temperature $\tau = 0.07$ follow the standard MoCo v2 protocol \cite{chen2020mocov2}, while graph augmentation perturbation rates were selected empirically based on structural domain constraints (conservative edge and node dropout $p_{\text{edge}} = 0.05, p_{\text{node}} = 0.05$ to prevent graph disconnection on sparse IoT subgraphs, higher node feature masking $p_{\text{feat}} = 0.25$ to enforce flow attribute invariance, and subgraph sampling $s = 0.85$ based on validation contrastive loss convergence); a full multi-dimensional grid sweep over queue size $K$, temperature $\tau$, and perturbation rates was computationally prohibitive within the thesis compute budget and is formally treated as an architectural limitation and threat to validity (Section~\ref{sec:threats_validity}).
+    \item Encode the first view through the online GAT encoder.
+    \item Encode the second view through the momentum target encoder, updated as $\theta_{\text{target}} \leftarrow \mu \theta_{\text{target}} + (1 - \mu) \theta_{\text{online}}$.
+    \item Queue $K = 4,096$ historical representations from previous batches serve as negatives.
+    \item Minimize InfoNCE loss to pull positive pairs together and push apart all negatives.
+\end{enumerate}
+
+The momentum encoder parameters $\theta_k$ are updated via an Exponential Moving Average (EMA) of the online encoder parameters $\theta_q$: $\theta_k \leftarrow \mu \theta_k + (1-\mu) \theta_q$ with momentum coefficient $\mu = 0.999$. This decoupling means that the representations in the negative memory dictionary $\mathcal{Q}$ stay temporally consistent across training iterations without the need for backprop through the memory buffer.
+
+\subsection{BYOL Pretraining Baseline}
+
+For comparative purposes, BYOL \cite{grill2020bootstrap} pretraining is also implemented:
+
+\begin{table}[htbp]
+\centering
+\small
+\renewcommand{\arraystretch}{1.02}
+\caption{BYOL Pretraining Parameters}
+\label{tab:byol_params}
+
+\begin{tabularx}{0.95\textwidth}{@{} >{\bfseries}p{3.6cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+Parameter & Value \\
+\midrule
+Prediction head & 2-layer MLP \\
+EMA momentum $\mu$ & 0.999 \\
+Loss function & Mean squared cosine error \\
+Architecture & Non-contrastive (no negative samples) \\
+Encoder architecture & GAT ($D=128$, 4 heads, 3 layers) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The BYOL loss \cite{grill2020bootstrap} is the loss between the online prediction and the target projection. The online network produces a representation $y_\theta$, a projection $z_o$ and an additional MLP prediction $q_\theta(z_o)$. The momentum target branch produces a representation $y'_\xi$ and a projection $z_t$ (no predictor). Both vectors are $\ell_2$-normalized: $\bar{q}_\theta = q_\theta(z_o) / \|q_\theta(z_o)\|_2$ and $\bar{z}_t = z_t / \|z_t\|_2$. The mean squared error loss is:
+\begin{equation}
+\label{eq:byol_loss}
+\mathcal{L}_{\text{BYOL}} = \|\bar{q}_\theta(z_o) - \text{stop\_gradient}(\bar{z}_t)\|_2^2 = 2 - 2 \cdot \frac{\langle q_\theta(z_o), z_t \rangle}{\|q_\theta(z_o)\|_2 \|z_t\|_2}
+\end{equation}
+where the stop-gradient applied to the target branch prevents representation collapse without the need for negative samples.
+
+\subsection{Cross-Dataset Pretraining}
+
+Pretraining transferability is assessed via a 3x3 zero-shot transfer matrix: pretrain on one dataset (source) and then evaluate the frozen embeddings on all three datasets (targets). For the linear probe evaluation, we run one binary logistic regression per attack family (family vs Benign) with the encoder held frozen. Importantly, as each of the Phase 2 linear probes is trained as a standalone one-vs-benign binary classifier for each attack family, the unweighted average of the per-family binary F1 scores (termed Family Probe Macro-F1) measures the degree of isolated cluster separability from benign traffic. It is entirely distinct from and must not be directly compared to the joint 7-class multi-class Macro-F1 of the downstream end-to-end model (Section \ref{sec:stage4_classification}), where the model has to deal with the fine-grained inter-attack competition.
+
+\section{Stage 3: Temporal Fusion Transformer}
+
+\subsection{TFT Architecture}
+
+The Temporal Fusion Transformer \cite{lim2021temporal} takes a sequence of graph-level embeddings through a Variable Selection Network (VSN), a 2-layer Bidirectional GRU (BiGRU), Interpretable Multi-Head Attention (ImMHA) and Gated Residual Networks (GRN).
+
+\begin{definition}[Temporal Fusion Module]
+Given input graph embeddings $\{h_{t-L+1}, \dots, h_t\}$ of dimension $D_{\text{graph}} = 128$ and structural features $\{s_{t-L+1}, \dots, s_t\}$ of dimension $D_{\text{struct}} = 28$, the TFT computes:
+\begin{enumerate}
+\item Projection: $v_g = \text{Linear}_{128 \to 128}(h)$, $v_s = \text{Linear}_{28 \to 128}(s)$ \item VSN: Weighted combination of graph and structural modalities \item BiGRU: 2-layer sequence encoder with 64 hidden units per direction ($D_{\text{model}} = 128$) \item ImMHA: Interpretable attention over the BiGRU output at the last step \item GRN processing: Two gated residual networks with skip connections \item Output: Temporal embedding $z \in \mathbb{R}^{128}$, attention weights $A \in \mathbb{R}^{L}$, VSN weights $W \in \mathbb{R}^{2}$
+\end{enumerate}
+\end{definition}
+
+\subsubsection{Gated Residual Network (GRN)}
+
+\begin{equation}
+\text{GRN}(x) = \text{LayerNorm}\left(x + \sigmoid(\text{Gate}(z)) \odot \text{Dropout}(W_2 \cdot \ELU(W_1 x))\right)
+\end{equation}
+where z = $W_1$ x, $\sigmoid$ uses sigmoid gating, and LayerNorm provides the residual normalization.
+
+\subsubsection{Variable Selection Network (VSN)}
+
+The VSN learns to weight graph embeddings and structural metrics dynamically:
+
+\begin{equation}
+W_{\text{VSN}} = \softmax(\text{GRN}_{\text{route}}([v_g \| v_s]))
+\end{equation}
+
+\begin{equation}
+v_{\text{combined}} = \sum_{m \in \{\text{graph, struct}\}} W_m \cdot \text{GRN}_m(v_m)
+\end{equation}
+
+The VSN provides two interpretable weights per sequence: the graph embedding weight and the structural metrics weight. These form Level 2 of the XAI hierarchy.
+
+\subsubsection{Interpretable Multi-Head Attention (ImMHA)}
+\label{subsec:immha_formulation}
+
+To extract temporal context across the observation window whilst retaining interpretability, the Temporal Fusion Transformer uses an Interpretable Multi-Head Attention mechanism \cite{lim2021temporal}. Let $\mathbf{H} = [h_1, h_2, \dots, h_L] \in \mathbb{R}^{L \times D_{\text{model}}}$ be the sequence of bidirectional GRU representations over L=10 temporal steps, where $D_{\text{model}} = 128$. For each attention head $m \in \{1, \dots, M\}$ (M=2 heads, head dimension $d_k = D_{\text{model}} / M = 64$), linear projections produce the head-specific queries, keys and values:
+\begin{equation}
+q_t^{(m)} = h_t W_Q^{(m)}, \quad k_j^{(m)} = h_j W_K^{(m)}, \quad v_j^{(m)} = h_j W_V^{(m)}
+\end{equation}
+where $W_Q^{(m)}, W_K^{(m)}, W_V^{(m)} \in \mathbb{R}^{D_{\text{model}} \times d_k}$.
+
+In the intrusion detection classifier, the downstream triage decision is made on the current network state given the historical evolution. The classification head therefore makes a query to the terminal step L (t = L = 10) using the terminal query vector $q_L^{(m)}$. The scaled dot product attention weight from the terminal query to each historical step $j \in \{1, \dots, L\}$ is computed as:
+\begin{equation}
+\label{eq:terminal_attention_weight}
+\alpha_{L, j}^{(m)} = \frac{\exp\left(\frac{q_L^{(m)} \cdot (k_j^{(m)})^T}{\sqrt{d_k} \, \tau_{\text{attn}}}\right)}{\sum_{p=1}^L \exp\left(\frac{q_L^{(m)} \cdot (k_p^{(m)})^T}{\sqrt{d_k} \, \tau_{\text{attn}}}\right)}
+\end{equation}
+where $\tau_{\text{attn}}$ is a learnable attention temperature initialized to $1.0$ and bounded in $[0.05, 100.0]$ via a clipped logarithmic parameterization $\tau_{\text{attn}} = \exp(\text{clamp}(\log \tau, \ln 0.05, \ln 100.0))$. Following Lim et al.~\cite{lim2021temporal}, interpretability is preserved by averaging attention weights across heads to yield a unified temporal attribution vector:
+\begin{equation}
+\bar{\alpha}_{L, j} = \frac{1}{M} \sum_{m=1}^M \alpha_{L, j}^{(m)}, \quad \sum_{j=1}^L \bar{\alpha}_{L, j} = 1
+\end{equation}
+The aggregated context vector $c_{\text{attn}}$ is formed by weighting the value representations:
+\begin{equation}
+\label{eq:context_attention}
+c_{\text{attn}} = \left( \sum_{j=1}^L \bar{\alpha}_{L, j} \left( \frac{1}{M} \sum_{m=1}^M v_j^{(m)} \right) \right) W_O
+\end{equation}
+where $W_O \in \mathbb{R}^{d_k \times D_{\text{model}}}$ is a learnable output projection that maps the head-averaged attention context from head dimension $d_k$ = 64 back to model dimension $D_{\text{model}} = 128$ (matching the residual dimensionality in Equation \eqref{eq:terminal_embedding}). $c_{\text{attn}}$ then passes through a post-attention Gated Residual Network and residual LayerNorm to produce the final temporal embedding z:
+\begin{equation}
+\label{eq:terminal_embedding}
+z = \text{LayerNorm}\left(h_L + \text{GRN}_{\text{post}}(c_{\text{attn}})\right)
+\end{equation}
+where $z \in \mathbb{R}^{128}$ directly parameterizes the downstream classification heads.
+
+\begin{table}[htbp]
+\centering
+\small
+\renewcommand{\arraystretch}{1.0}
+\setlength{\tabcolsep}{10pt}
+\caption{TFT Hyperparameter Configuration}
+\label{tab:tft_params}
+
+\begin{tabular}{@{} >{\bfseries}l l @{}}
+\toprule
+Hyperparameter & Value \\
+\midrule
+Graph embedding dim & 128 \\
+Structural features dim & 28 \\
+TFT hidden dim ($D_{\text{model}}$) & 128 \\
+BiGRU layers & 2 \\
+BiGRU hidden dim & 64 per direction (128 total) \\
+Attention heads & 2 \\
+Dropout & 0.1 \\
+Sequence length $L$ & 10 \\
+GRN activation & ELU \\
+Normalization & LayerNorm (after each GRN, BiGRU residual, final residual) \\
+Gating & Sigmoid \\
+Initial attention temperature & 1.0 (learned via $\log \tau$) \\
+Temperature bounds & [0.05, 100.0] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/redesigned/fig4_4_stage3_tft_highway.png}
+\caption{Stage 3: Temporal Fusion Transformer with Dense Highway Bypass}
+\label{fig:tft_highway}
+\end{figure}
+
+\section{Stage 4: Joint Multi-Task Classification}
+\label{sec:stage4_classification}
+
+\subsection{Binary Detection Head}
+
+\begin{equation}
+p_{\text{binary}} = \sigmoid\left(W_2 \cdot \ReLU\left(\text{Dropout}(W_1 \cdot z)\right)\right)
+\end{equation}
+
+\textbf{Parameters:}
+\begin{itemize}
+    \item $z \in \mathbb{R}^{128}$ (TFT output; in the full pipeline this is the fused representation $h_{\text{fused}} = \text{LayerNorm}(h_{\text{TFT}} + h_{\text{highway}})$ defined in Equation~\ref{eq:highway_fused}), $W_1: 128 \to 64$, $W_2: 64 \to 1$
+    \item Focal-modulated binary cross-entropy loss \cite{lin2017focal} with $\text{pos\_weight} = 3.0$, $\gamma = 2.0$, $\alpha = 0.25$. The binary head uses $\text{pos\_weight} = 3.0$. An earlier draft reported $\text{pos\_weight} = 1.5$; that value was a documentation error (the training code has always used 3.0, which is why the reported results are identical). Implementation details are in the repository README. NF-ToN-IoT-v3 threshold calibration used only the validation set and is described in Chapter~5. The positive class weight ($\text{pos\_weight} = 3.0$) is deliberately set to penalize intrusion misses (false negatives) more than false alarms (false positives), reflecting SOC operational triage economics where the consequence of a missed lateral breach is far greater than alert verification overhead. Of note, on attack-dense datasets such as NF-ToN (88.3\% attack flows), weighting positive intrusion samples by $3.0$ naturally biases raw uncalibrated logits toward positive alerts, which would normally increase false alarms; this highlights the operational necessity of our post-training validation threshold calibration (Section~\ref{subsec:threshold_provenance}) to counteract this loss-level positive bias and achieve effective operational false alarm suppression ($7.31\%$ sequence FPR). Retaining this penalty uniformly across all datasets ensures consistent loss mechanics across both sparse (Gotham 28.1\% attack) and dense (NF-ToN 88.3\% attack, NF-BoT 69.4\% attack) regimes without dataset-specific loss tuning.
+    \item Operating threshold: the standard evaluation default of $\tau = 0.5000$ is used across all baselines. The validation-calibrated operating thresholds across our benchmark evaluations are as follows: on Gotham IoT, $\tau = 0.4874$ (single-seed F1-optimal) and $\tau = 0.4498$ (ensemble calibration); on NF-ToN-IoT-v3, $\tau = 0.5404$ (single-seed) and $\tau = 0.4804$ (ensemble false alarm suppression); on NF-BoT-IoT-v3, $\tau = 0.7697$ (single-seed), $\tau = 0.7561$ (ensemble F1-optimal), and $\tau = 0.1000$ (high-sensitivity flood containment stopping 99.64\% of attacks); for cross-domain transfer, $\tau = 0.3247$ (Gotham source), $\tau = 0.4940$ (NF-ToN source), and $\tau = 0.7955$ (NF-BoT source); and for end-to-end fine-tuned single-seed models, $\tau = 0.8488$ (Gotham IoT), $\tau = 0.4469$ (NF-ToN-IoT-v3), and $\tau = 0.7487$ (NF-BoT-IoT-v3). Full threshold provenance, optimization criteria, and operational rationales are provided in Table~\ref{tab:threshold_provenance} (Section~\ref{subsec:threshold_provenance}).
+\end{itemize}
+
+\subsection{Multi-Class Classification Head}
+
+\begin{equation}
+\text{Logits} = W_2 \cdot \ReLU\left(\text{Dropout}(W_1 \cdot z)\right), \quad W_1: 128 \to 64, \; W_2: 64 \to N_{\text{classes}}
+\end{equation}
+
+Loss: Focal softmax cross-entropy \cite{lin2017focal} with $\gamma = 2.0$ and uniform scalar $\alpha = 0.25$ modulating the prediction difficulty via $(1-p_t)^\gamma$ across the classes. Balanced with the binary loss via weight $w_{\text{multi}} = 0.5$.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/redesigned/fig4_5_stage4_multitask_heads.png}
+\caption{Stage 4: Joint Multi-Task Classification Heads}
+\label{fig:classification_heads}
+\end{figure}
+
+\subsection{Total Loss}
+
+\begin{equation}
+\mathcal{L}_{\text{total}} = \mathcal{L}_{\text{focal-BCE}} + 0.5 \cdot \mathcal{L}_{\text{focal-CE}}
+\end{equation}
+
+\section{Stage 5: Multi-Tier Explainable AI Hierarchy}
+
+\subsection{XAI Framework}
+
+\begin{table}[htbp]
+\centering
+\small
+\renewcommand{\arraystretch}{1.05}
+\setlength{\tabcolsep}{5pt}
+\caption{Three-Tier Grounded Explainable AI Hierarchy}
+\label{tab:xai_hierarchy}
+
+\begin{tabularx}{\textwidth}{@{} c c l >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Tier} & \textbf{Type} & \textbf{Method} & \textbf{Explanation Scope \& Empirical Validation Status} \\
+\midrule
+1 & Intrinsic & TFT ImMHA Attention & Temporal dispersion diagnostic across $[t-9, \dots, t]$ (non-causal; diffuse entropy validated via mean-pooling ablation) \\
+2 & Intrinsic & VSN Softmax Weights & Dynamic modality selection between spatial GAT embedding and structural descriptors \\
+3 & Post-Hoc & Integrated Gradients & Axiomatic feature attribution over 17 telemetry inputs (7 node + 10 edge attributes; evaluated via numerical Riemann path integration) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Table~\ref{tab:xai_hierarchy} sets out the unified three-tier XAI hierarchy assessed in this thesis. Importantly, following Jain and Wallace \cite{jain2019attention} and Wiegreffe and Pinter \cite{wiegreffe2019attention}, Tier~1 (Temporal Attention) is evaluated strictly as an intrinsic \emph{diagnostic of temporal dispersion} rather than a faithful causal explanation. As our mean-pooling ablation and permutation controls in Section~\ref{sec:results_attention_diagnostics} demonstrate, multi-head attention weights remain diffuse across the sequence window and substitute for uniform temporal averaging without loss of classification accuracy; fine-grained feature sensitivity is therefore provided exclusively by Tier~3 (Integrated Gradients).
+
+We explicitly note that perturbation-based graph explainers such as GNNExplainer \cite{ying2019gnnexplainer} were considered during early architectural prototyping and subsequently excluded from the final evaluation hierarchy. GNNExplainer optimizes edge masks over static topological snapshots and is not designed for continuous temporal sequences of graph states ($L=10$). Its perturbation masks also fail to satisfy the completeness and implementation invariance axioms required for forensic attribution. In light of the fundamental attention-as-explanation debate addressed in Section~\ref{sec:lit_xai}, the three-tier framework (Temporal Attention diagnostic, VSN feature gating, and path-integral Integrated Gradients) constitutes the definitive explanatory architecture.
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/redesigned/fig4_6_stage5_grounded_xai.png}
+\caption{Stage 5: Grounded Explainable AI Framework}
+\label{fig:xai_hierarchy}
+\end{figure}
+
+\subsection{Integrated Gradients (Tier 3)}
+\label{subsec:ig_implementation}
+
+We compute Integrated Gradients \cite{sundararajan2017axiomatic} over the GAT spatial input features:
+\begin{equation}
+\text{Attr}_i(x) = (x_i - x'_i) \times \int_{0}^{1} \frac{\partial F(x' + \alpha(x - x'))}{\partial x_i} \, d\alpha
+\end{equation}
+
+\textbf{Parameters:} 50 Riemann interpolation steps applied to the spatial encoder's node feature matrix (7 attributes) and edge attribute tensor (10 attributes), with an all-zero baseline vector ($x' = \mathbf{0}$) and the 28 structural descriptors held fixed as context rather than differentiated. In z-score-normalized input space, the Integrated Gradients baseline is deliberately set to the empirical training mean ($x' = \mathbf{0}$), representing expected background network behavior rather than an idle zero-traffic state. In unnormalized space, an all-zero traffic vector maps under z-score standardization to $-\boldsymbol{\mu}/\boldsymbol{\sigma}$; our choice of $x' = \mathbf{0}$ in normalized space grounds path integration against the average telemetry profile of the monitored network. We note that sensitivity to alternative baselines (e.g., a class-conditional benign-only centroid or an unnormalized zero-traffic vector mapped into z-score space) was not systematically ablated in this study; we formally document this methodological choice and its implications in the Threats to Validity (Section~\ref{sec:threats_validity}). Numerical completeness of the Riemann integration is monitored via the completeness deficit $|\sum \text{Attr}_i(x) - (F(x) - F(x'))|$, ensuring that the finite step sum closely approximates exact path integration (empirical completeness errors are reported in Section~\ref{sec:results_xai}). Attributions are reported per node attribute (\texttt{out\_pkts}, \texttt{out\_bytes}, \texttt{out\_mean\_pkt\_size}, \texttt{out\_syn\_ratio}, \texttt{out\_ack\_ratio}, \texttt{out\_rst\_ratio}, \texttt{out\_fin\_ratio}) and per edge attribute (\texttt{n\_pkts}, \texttt{n\_bytes}, \texttt{dur}, \texttt{pkt\_size\_mean}, \texttt{flag\_syn}, \texttt{flag\_ack}, \texttt{flag\_fin}, \texttt{flag\_rst}, \texttt{flag\_psh}, \texttt{proto}). Structural quantities (e.g., graph density, spectral radius) are not separate Integrated Gradients inputs.
+
+\subsection{Shannon Attention Entropy}
+\label{subsec:attention_entropy_formulation}
+
+To quantify whether temporal multi-head attention is focused on particular historical snapshots or spread out uniformly across the observation window, we calculate the Shannon attention entropy under two different operational regimes:
+
+\subsubsection{Terminal Query Attention Entropy ($\mathcal{H}_{\text{last}}$)}
+Since downstream intrusion classification is driven by the terminal representation at step L=10 (Equation \eqref{eq:terminal_attention_weight}), the decision-relevant temporal focus is determined by the terminal query attention distribution $\bar{\mathbf{\alpha}}_L = [\bar{\alpha}_{L, 1}, \dots, \bar{\alpha}_{L, L}]^T$. We calculate the terminal query Shannon entropy as:
+\begin{equation}
+\label{eq:terminal_entropy}
+\mathcal{H}_{\text{last}} = -\sum_{j=1}^{L} \bar{\alpha}_{L, j} \ln \bar{\alpha}_{L, j}
+\end{equation}
+where $\sum_{j=1}^L \bar{\alpha}_{L, j} = 1$. For a sequence length of L=10, the maximum theoretical entropy corresponds to a uniform attention distribution:
+\begin{equation}
+\mathcal{H}_{\max} = \ln(10) \approx 2.3026 \text{ nats}
+\end{equation}
+When the classifier focuses sharply on specific chronological milestones (such as the initial reconnaissance window at Step 1 or the terminal impact at Step 10), $\mathcal{H}_{\text{last}}$ drops substantially below $\mathcal{H}_{\max}$. Detailed empirical distributions, entropy diagnostics, and attention mass allocations across datasets are reported in Section~\ref{sec:results_attention_diagnostics}.
+
+\subsubsection{Sequence-Wide Context Smoothing Entropy ($\mathcal{H}_{\text{context}}$)}
+In contrast, intermediate queries $i \in \{1, \dots, L\}$ perform contextual feature smoothing across the bidirectional GRU state trajectory. The sequence-wide context smoothing entropy is then formulated as the average of the entropy across all L query positions:
+\begin{equation}
+\mathcal{H}_{\text{context}} = \frac{1}{L} \sum_{i=1}^{L} \left( -\sum_{j=1}^{L} \bar{\alpha}_{i, j} \ln \bar{\alpha}_{i, j} \right)
+\end{equation}
+The interior self-attention layers provide a form of diffuse temporal smoothing rather than sharp localized filtering (this is confirmed by the empirical context entropy measurements reported in conjunction with the classification results in Chapter \ref{ch:results}).
+
+\subsubsection{Attack Typology Profiling}
+Finally, class-averaged attention profiles $\bar{\mathbf{\alpha}}_c = \frac{1}{N_c} \sum_{s \in c} \bar{\mathbf{\alpha}}_{L}^{(s)}$ are computed across the test sequences in attack category c in order to assess whether transient scanning attacks result in a different temporal focus than the multi-phase kill chains or the stationary background traffic as discussed in Section \ref{sec:results_attention_diagnostics} and Section \ref{sec:results_xai}.
+
+\subsection{Gini Sparsity Coefficient}
+\label{sec:gini_sparsity}
+
+The Gini sparsity coefficient $G \in [0, 1]$ quantifies the concentration of XAI feature attributions across the input feature space:
+\begin{equation}
+G = \frac{\sum_{i=1}^M \sum_{j=1}^M |a_i - a_j|}{2 M \sum_{i=1}^M a_i}
+\end{equation}
+where M denotes the total number of input features and $a_i = |\text{Attr}_i(x)|$ is the absolute attribution score for feature i. G $\approx$ 0 implies a perfectly uniform attribution across all features (i.e., an uninformative random noise scenario). In contrast, G $\rightarrow$ 1 implies a very high degree of attribution concentration on a very small number of salient telemetry attributes. Empirical Gini scores for the various threat categories are presented in Section \ref{sec:results_xai}.
+
+% Removed per Comment #54: empirical FNR/Macro-F1 bar chart belongs in Section 6.3 (Figure~\ref{fig:dense_highway_ablation_comparison}). Qualitative schematic is provided by Figure~\ref{fig:tft_highway}.
+
+\section{Dense Spatio-Temporal Highway}
+\label{sec:dense_highway_arch}
+
+The TFT is very good at contextualizing the multi-phase kill chains over long horizons. The empirical analysis does, however, show a clear architectural weakness when it comes to the assessment of instantaneous volumetric floods (e.g., NF-BoT-IoT-v3). Standard temporal multi-head attention is in fact an inherently low-pass smoothing filter (it computes a weighted average across all L=10 sequence steps). As such, sharp sub-second volume bursts get effectively smoothed out over the benign baseline history. The vanilla TFT therefore suffers from very high false negative rates on instantaneous flood bursts unless multi-scale bypasses are provided.
+
+To overcome this bottleneck of temporal smoothing without in any way compromising the ability to model multi-phase progression, we architect the Dense Spatio-Temporal Highway (Figure \ref{fig:tft_highway}). The highway creates direct, multi-scale skip connections from the raw spatial snapshot representations all the way to the final classification mixing layer.
+
+\subsection{Multi-Scale Conduit Formulation}
+
+Given the temporal sequence of the GAT spatial graph embeddings $\mathbf{Z} = \{z_1, z_2, \dots, z_L\}$ (the Stage-3 input matrix H in Table \ref{tab:pipeline_tensor_flow}, to be distinguished from the BiGRU output representations $\mathbf{H}$ as defined in Section \ref{subsec:immha_formulation}), where $z_t \in \mathbb{R}^D$ (D=128), the highway then extracts four complementary multi-scale representations:
+
+\begin{enumerate}
+\item \textbf{Instantaneous Snapshot Conduit ($h_{\text{snap}}$):} Preserves the unadulterated high-resolution spatial state of the latest observation window:
+    \begin{equation}
+    \label{eq:highway_hsnap}
+    h_{\text{snap}} = z_L \in \mathbb{R}^D
+    \end{equation}
+    
+\item \textbf{Temporal Burst Detector ($h_{\text{max}}$):} Element-wise max pooling across all sequence steps to capture the peak packet/byte burst at any point in time (i.e., irrespective of when the burst actually started):
+    \begin{equation}
+    \label{eq:highway_hmax}
+    h_{\text{max}} = \max_{t=1, \dots, L} z_t \in \mathbb{R}^D
+    \end{equation}
+    
+\item \textbf{Ambient Background Baseline ($h_{\text{mean}}$):} computes the temporal average pooling over the window to establish the local structural steady-state baseline:
+    \begin{equation}
+    \label{eq:highway_hmean}
+    h_{\text{mean}} = \frac{1}{L} \sum_{t=1}^L z_t \in \mathbb{R}^D
+    \end{equation}
+    
+\item \textbf{Temporal Velocity Vector ($h_{\text{vel}}$):} The displacement between the terminal and the first step of the observation window (i.e., the endpoint velocity over the window), giving a summary of the net trajectory over the ten observations:
+    \begin{equation}
+    \label{eq:highway_hvel}
+    h_{\text{vel}} = z_L - z_{1} \in \mathbb{R}^D
+    \end{equation}
+\end{enumerate}
+
+\subsection{Gated Residual Network Mixing and Output Fusion}
+
+The four conduit representations are concatenated into a unified dense bypass vector:
+\begin{equation}
+h_{\text{dense}} = [ h_{\text{snap}} \parallel h_{\text{max}} \parallel h_{\text{mean}} \parallel h_{\text{vel}} ] \in \mathbb{R}^{4D}
+\end{equation}
+where $\parallel$ denotes tensor concatenation. For D=128 we have $h_{\text{dense}} \in \mathbb{R}^{512}$ which matches the $\text{Linear}(512 \to 128)$ input projection as noted in Table \ref{tab:pipeline_tensor_flow}.
+
+To adaptively control the information flow between the highway conduits and prevent overfitting to the benign noise of the data, $h_{\text{dense}}$ is passed through a dedicated two-stage Gated Residual Network (GRN):
+\begin{equation}
+\eta_1 = \text{ELU}(W_1 h_{\text{dense}} + b_1) \in \mathbb{R}^{256}
+\end{equation}
+\begin{equation}
+\eta_2 = W_2 \eta_1 + b_2 \in \mathbb{R}^{256}
+\end{equation}
+\begin{equation}
+h_{\text{highway}} = \text{LayerNorm}\left( W_{\text{proj}} h_{\text{dense}} + \text{GLU}(\eta_2) \right) \in \mathbb{R}^D
+\end{equation}
+where $W_1 \in \mathbb{R}^{256 \times 512}$, $W_2 \in \mathbb{R}^{256 \times 256}$, $W_{\text{proj}} \in \mathbb{R}^{D \times 512}$ (D=128) and $\text{GLU}(\eta_2) = \eta_{2,a} \odot \sigmoid(\eta_{2,b}) \in \mathbb{R}^{128}$ halve the 256-dimensional vector $\eta_2 = [\eta_{2,a} \parallel \eta_{2,b}]$ to provide sample-dependent feature gating in line with the residual projection. The intended behaviour is that the gate closes over steady benign traffic and opens during instantaneous attacks; this intent is architectural. Gate activation statistics for benign versus flood sequences were not logged to any persistent evaluation artifacts during the training runs, so individual gate saturation is not empirically tracked here (formally noted as an architectural limitation in Section~\ref{sec:threats_validity}).
+
+The highway representation $h_{\text{highway}}$ is finally combined with the sequence context vector $h_{\text{TFT}}$ generated by the Temporal Fusion Transformer backbone:
+\begin{equation}
+\label{eq:highway_fused}
+h_{\text{fused}} = \text{LayerNorm}(h_{\text{TFT}} + h_{\text{highway}})
+\end{equation}
+The fused representation $h_{\text{fused}}$ is passed directly into the Stage 4 joint multi-task classification heads.
+
+\subsection{Architectural Purpose in Volumetric Flood Detection}
+
+By establishing unhindered snapshot bypass conduits directly into the classification mixer, the Dense Spatio-Temporal Highway is designed to prevent sudden volumetric spikes from being suppressed by the convex-combination normalization of temporal self-attention. The empirical performance of this bypass mechanism, its quantitative ablation against vanilla sequence models, and its operational trade-offs are evaluated comprehensively on the volumetric NF-BoT-IoT-v3 benchmark in Section \ref{sec:results_nfbot} and Section \ref{sec:results_ablations}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth,height=0.86\textheight,keepaspectratio]{figures/redesigned/fig4_1_user_exact.png}
+\caption{MC-STGAT-IDS End-to-End Five-Stage Pipeline Architecture}
+\label{fig:pipeline_overview}
+\end{figure}
+
+\newpage
+\section{Training Protocol}
+\label{sec:training_protocol}
+
+All the optimization hyperparameters (including epoch budgets, batch sizes, learning rate schedules, early stopping criteria and wall-clock training times) across Phase 2 (SSL) and Phase 3 (TFT) are detailed in Table \ref{tab:training_protocol_summary}. Normalization statistics are fitted solely on the training partitions, and the chronological splits are separated by a 60-second quarantine period to prevent any form of lookahead leakage.
+
+For ensemble configurations, we combine three independent runs (initialised with seeds $\{1337, 2024, 7\}$) by arithmetic averaging of the posterior class probabilities:
+\begin{equation}
+\label{eq:ensemble_averaging}
+\bar{P}(y = c \mid X) = \frac{1}{M} \sum_{m=1}^{M} P_m(y = c \mid X), \quad M = 3
+\end{equation}
+The operating thresholds ($\tau = 0.4804$ for NF-ToN, $\tau = 0.4874$ for Gotham, and $\tau = 0.7561$ for NF-BoT) are calibrated strictly on the validation partitions (Table~\ref{tab:threshold_provenance}), keeping the test sets completely held out. The full model spans 2.1M parameters with an average single-window inference latency of 12.4\,ms on an NVIDIA GeForce RTX 3070 GPU (8\,GB GDDR6 VRAM).
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{MC-STGAT-IDS End-to-End Training and Optimization Protocol}
+\label{tab:training_protocol_summary}
+\begin{tabularx}{\textwidth}{@{} >{\bfseries}p{3.5cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Hyperparameter / Protocol Component} & \textbf{Specification and Value} \\
+\midrule
+Pre-training Epochs (Phase 2) & 50 epochs (InfoNCE contrastive loss, $\tau=0.07$, queue $K=4{,}096$) \\
+Fine-tuning Epochs (Phase 3) & 50 epochs (75 for NF-ToN-IoT-v3; 60 for BYOL Phase-2 on NF-BoT; Multi-task Focal loss, $\gamma=2.0$, $\alpha=0.25$, $\text{pos\_weight}=3.0$) \\
+Batch Size & $B = 64$ (TFT sequence), $B = 512$ (frozen caching), $B = 16$ (fine-tuning) \\
+Optimizer & AdamW (SSL / baselines), Adam ($\beta_1=0.9, \beta_2=0.999$, TFT) \\
+Learning Rate Schedule & Warm-up (5 epochs) + Cosine Decay ($\text{lr}_{\text{base}} = 1\times 10^{-3}$) \\
+Early-Stopping Rule & Patience = 10 epochs on validation loss (best-epoch checkpoint restore) \\
+Ensemble Combination Rule & Arithmetic mean of class probabilities across 3 seeds $\{1337, 2024, 7\}$ \\
+Wall-Clock Training Duration & Phase 2 (SSL): $\approx 2.4$ GPU-hours; Phase 3 (TFT): $\approx 1.1$ GPU-hours (RTX 3070) \\
+Data Normalization & Z-score standardization fitted strictly on training partitions \\
+Split Boundary Buffer & 60-second purge quarantine buffer between train, val, and test splits \\
+\bottomrule
+\end{tabularx}
+\end{table}

@@ -1,0 +1,283 @@
+% =============================================================
+% Chapter 2: Literature Review
+% =============================================================
+\chapter{Literature Review}
+\label{chap:lit_review}
+
+NIDS make trade-offs between local flow granularity, global relational topology, temporal progression and operational interpretability. Signature-based appliances look at individual packets without any notion of topology. Traditional ML approaches look at statistical flow vectors in isolation, without any notion of the communicating host graph or the temporal progression of an attack. GNNs do take advantage of the relational topology of network traffic, though most existing graph detectors either look at the graph's spatial structure over isolated time windows or use sequence models over flat tabular flows with no notion of topological message passing. In sequence models that use self-attention, attention distributions tend to spread across the entire observation window, resulting in diffuse contextual smoothing that effectively washes out specific salient telemetry attributes. This chapter reviews the various architectural paradigms (including self-supervised and temporal graph models), the modern benchmarking regimes and the empirical gaps that this work seeks to address.
+
+\section{Network Intrusion Detection Systems: From Signatures to Deep Learning}
+\label{sec:lit_nids_evolution}
+
+Network intrusion detection architectures have progressed from rule-based pattern matching through to statistical anomaly baselines, shallow machine learning and deep representation learning \cite{buczak2016survey}.
+
+\textbf{Signature-Based and Statistical Detection:} Signature-based systems (e.g., Snort \cite{roesch1999snort}) work by matching packet payloads and header flags against a database of known attack signatures. Although efficient and deterministic for known exploits, they cannot detect zero-day attacks, polymorphic attacks, or encrypted payload sessions \cite{sommer2010outside}. Statistical anomaly detection \cite{denning1987intrusion} flags traffic that deviates from baseline metric distributions. However, statistical detectors flag significant volume spikes as anomalous, and in a high-throughput enterprise environment, legitimate traffic bursts are frequent and generate unsustainable false alarm overhead \cite{sommer2010outside}.
+
+\textbf{Machine Learning on Flow Telemetry:} To move beyond rigid byte signatures, statistical NetFlow telemetry became the primary data modality for machine learning intrusion detection \cite{moustafa2015unsw, buczak2016survey}. On the UNSW-NB15 benchmark, Moustafa and Slay \cite{moustafa2015unsw} showed that shallow classifiers (Decision Trees, Random Forests, Support Vector Machines, etc.) could effectively separate attack flows from benign flows using statistical flow attributes (packet count, connection duration, protocol flags, etc.). Several surveys \cite{buczak2016survey} have confirmed that tree-based ensembles consistently achieve competitive detection performance on tabular flow records. Gradient Boosting Machines in particular (XGBoost \cite{chen2016xgboost}) have become the de facto tabular baseline due to their robustness to unnormalized features and their ability to model non-linear decision boundaries. However, tabular classifiers treat each flow record in isolation, discarding the communication graph among interacting IP hosts and missing multi-stage attacks.
+
+\textbf{Deep Learning Architectures:} To extract higher-level representations from raw network traffic, researchers have developed domain-adapted deep learning models. CNNs have been adapted for traffic classification by converting the raw byte stream into a two-dimensional matrix processed as a synthetic image \cite{wang2017malware}. For the IoT domain, Meidan et al. \cite{meidan2018nbaiot} proposed N-BaIoT, which uses deep autoencoders to detect anomalous IoT botnet traffic via reconstruction error against a baseline of benign device traffic. To capture both intra-flow correlations and sequential dependencies in IoT networks, hybrid architectures combine convolutional and recurrent layers. Phalaagae et al. \cite{phalaagae2025hybrid} deployed a CNN-LSTM architecture with an attention mechanism to model temporal dependencies across IoT benchmarks (IoTID20, CICIoT2023, and Edge-IIoTset). To model long-range sequential relationships across tabular flow records, Manocchio et al. \cite{manocchio2023flowtransformer} proposed FlowTransformer, which applies multi-head self-attention directly to sequential flow feature vectors. Even so, these models treat the network stream as a flat Euclidean feature vector or isolated tabular sequences, leaving them unable to model the non-Euclidean graph topology formed by interacting hosts.
+
+\section{Graph Neural Networks for Network Security}
+\label{sec:lit_gnns}
+
+Network communication sessions naturally give rise to topological graphs, with IP hosts as nodes and directed network flows as attributed edges. GNNs leverage this inherent relational inductive bias \cite{battaglia2018relational} by propagating telemetry features across local connection subgraphs, capturing multi-hop communication patterns that a flat classifier cannot represent.
+
+\textbf{Spectral and Inductive Graph Learning:} Spectral Graph Convolutional Networks (GCNs) \cite{kipf2016semi} define graph convolutions in terms of first-order approximations of localized spectral filters on the graph Laplacian. The standard GCN, however, is transductive and operates on a static, fixed graph, so it does not scale to dynamic enterprise networks where hosts continuously connect and disconnect. Hamilton et al. \cite{hamilton2017inductive} proposed GraphSAGE to enable inductive representation learning via uniform neighborhood sampling and aggregation (mean, pool, or LSTM aggregators). In intrusion detection, inductive aggregation enables the GNN to produce representations for previously unseen IP endpoints without retraining the entire network.
+
+\textbf{Edge-Attributed Graph Learning (E-GraphSAGE):} Standard GNNs typically aggregate information over unweighted edges or treat edges as scalar weights. In network telemetry, however, the edge itself is the primary carrier of the traffic payload (packet count, byte rate, duration, TCP flags, etc.). Lo et al. \cite{lo2022e-graphsage} proposed E-GraphSAGE, an edge-attributed GraphSAGE specifically designed for IoT intrusion detection. The E-GraphSAGE approach builds a host graph from network interactions and concatenates edge feature vectors during neighbor aggregation. It is a supervised edge classifier evaluated on benchmarks including BoT-IoT, ToN-IoT, UNSW-NB15, and CSE-CIC-IDS2018. E-GraphSAGE is, however, purely a supervised classifier over static snapshot graphs and has no mechanism for self-supervised representation pre-training or for tracking multi-step temporal sequences.
+
+\textbf{Static vs. Dynamic Graph Attention (GAT vs. GATv2):} Graph Attention Networks (GAT) \cite{velickovic2018graph} introduced self-attention to the graph neighbourhood, where attention weights $\alpha_{ij}$ scale each neighbor's contribution. Brody, Alon, and Yahav \cite{brody2021gatv2}, however, demonstrated a fundamental theoretical limitation of the standard GAT: its attention is strictly \textit{static}. In the standard GAT, the unnormalized attention coefficient is calculated as:
+\begin{equation}
+\label{eq:gat_static}
+e(h_i, h_j, e_{ij}) = \text{LeakyReLU}\left(a_1^\top W h_i + a_2^\top W h_j + a_3^\top W_e e_{ij}\right)
+\end{equation}
+The node projection vector $a_2$ interacts with the neighbour representation $h_j$ independently of the query node $h_i$, and so the node-derived neighbour ranking is monotonic and the same for all query nodes. The additive edge term $a_3^\top W_e e_{ij}$ scales the score via edge attributes but cannot introduce any query-conditioned interaction between $h_i$ and $h_j$. Standard GAT therefore cannot model query-conditioned importance (e.g., a server host might be expected to attend to a different set of neighbours than an infected client host). Brody et al. addressed this failure mode in GATv2 by changing the order of operations so that the linear projection comes after the non-linearity:
+\begin{equation}
+e(h_i, h_j, e_{ij}) = a^\top \text{LeakyReLU}\left(W [h_i \parallel h_j \parallel e_{ij}]\right)
+\end{equation}
+In GATv2, each node can compute a unique attention distribution over its neighborhood dynamically and directly incorporate the edge attributes $e_{ij}$ into the projection. This query-conditioned attention is well suited to network intrusion detection, where an edge's importance depends on both the client and server roles and the connection telemetry. \textbf{This thesis uses the edge-attributed GAT formulation of Equation~\ref{eq:gat_static}}: the spatial encoder is a PyTorch Geometric \texttt{GATConv} stack whose attention coefficients incorporate ten-dimensional edge attributes via the additive projection term $a_3^\top W_e e_{ij}$ (see Chapter~4, Equation~\ref{eq:gat_edge}). The monotonicity constraint identified by Brody et al.\ is thus also present in this architecture and is treated as an architectural boundary condition in Section~\ref{sec:discussion_limitations}.
+
+\textbf{Limitations of Static Graph IDS:} Even with their high degree of topological expressiveness, static graph models process each temporal snapshot in isolation. They examine each observation window in turn, with no memory of prior communications, making them blind to multi-stage attacks where different phases (reconnaissance, credential stuffing, data exfiltration, etc.) occur over separate time intervals.
+
+\section{Self-Supervised Learning on Network Graphs}
+\label{sec:lit_self_supervised}
+
+In a production cybersecurity environment, verifying ground-truth labels is expensive, time-consuming, and prone to human error. Malicious events constitute a small fraction of total captured telemetry, leading to massive class imbalance and false-alarm fatigue in Security Operations Centers \cite{sommer2010outside, vielberth2020security}. Self-supervised learning (SSL) provides a principled way to learn robust representations directly from network interaction graphs without labels.
+
+\textbf{Contrastive and Mutual Information Methods:} Graph Contrastive Coding (GCC) \cite{qiu2020gcc} was the first to perform pre-training across a range of different graph topologies, using subgraph pattern discrimination as an inductive prior. GCC showed cross-graph transferability, but its framework was designed for static graphs and could not model temporal sequences or edge-attributed telemetry. Contrastive learning trains neural encoders by bringing augmented views of the same instance together in the latent space and pushing apart views of different instances. In the graph domain, Veli\v{c}kovi\'{c} et al. \cite{velickovic2019dgi} proposed Deep Graph Infomax (DGI), which learns node representations by maximizing the mutual information between a local node embedding and a global graph summary vector using a Jensen-Shannon divergence discriminator. You et al. \cite{you2020graph} generalized graph contrastive learning (GraphCL) by applying a range of structural augmentations (edge perturbation, node dropping, attribute masking, and subgraph extraction) to create contrasting views.
+
+\textbf{Self-Supervised Graph IDS:} Caville, Lo, Layeghy, and Portmann \cite{caville2022anomal} proposed Anomal-E, a self-supervised intrusion detection framework for label-scarce scenarios. Anomal-E maps network flow records to graph edges and applies an edge-conditioned GNN trained via DGI mutual information maximization over unlabeled network data. The resulting edge embeddings are evaluated using downstream unsupervised anomaly detectors (PCA, Isolation Forest, CBLOF, and HBOS) to identify intrusions on the standard NetFlow-v2 benchmarks (NF-UNSW-NB15-v2 and NF-CSE-CIC-IDS2018-v2) without manual class labels. Anomal-E is purely a static graph model that does not model temporal dynamics between consecutive graph snapshots and relies on post-hoc outlier scoring without unified classification heads for joint attack detection and taxonomy assignment. For dynamic networks, Van Langendonck et al. \cite{vanlangendonck2024pptgnn} proposed PPT-GNN, which pre-trains a spatio-temporal GNN with a self-supervised link prediction pretext task across unlabeled NetFlow traffic snapshots. Likewise, in an arXiv preprint, Dai et al. \cite{dai2026timestamp} proposed a timestamp-aware spatio-temporal graph contrastive learning framework that contrasts node representations across consecutive and distant temporal graph snapshots without manual labels.
+
+\textbf{Momentum Contrast (MoCo):} In contrastive learning, maintaining a large and diverse dictionary of negative samples prevents representation collapse. He et al. \cite{he2020moco} introduced Momentum Contrast (MoCo v1), which addresses the negative dictionary bottleneck through a dynamic FIFO memory queue decoupled from the mini-batch size. A momentum-updated target key encoder (updated via Exponential Moving Average, EMA) ensures that dictionary representations remain computationally consistent across iterations. Chen et al. \cite{chen2020mocov2} established MoCo v2, which added a non-linear MLP projection head and cosine learning rate schedules, matching or exceeding end-to-end batch contrastive baselines with lower GPU memory requirements.
+
+% Note: Detailed implementation hyperparameters (D=128, K = 4{,}096, mu=0.999, LayerNorm) belong in Chapter 4 (Methodology).
+
+\textbf{Non-Contrastive SSL vs. Contrastive Queues:} To eliminate negative sample queues, Grill et al. \cite{grill2020bootstrap} proposed Bootstrap Your Own Latent (BYOL), using an asymmetric online-target network architecture with an additional prediction head and a stop-gradient operator to prevent trivial constant-solution collapse. Thakoor et al. \cite{thakoor2022bootstrapped} adapted BYOL to graph domains in Bootstrapped Graph Latents (BGRL). While non-contrastive methods eliminate the need for negative sample queues, momentum-contrastive frameworks maintain an explicit dictionary of negative representations across batches. In this work, we adopt a momentum queue to provide a consistent negative reference set during self-supervised pretraining, hypothesizing that explicit negative sampling helps stabilize representations under highly skewed network traffic distributions.
+
+\section{Temporal Sequence Modeling and Dynamic Graph IDS}
+\label{sec:lit_temporal_models}
+
+Cyber attacks typically follow a multi-stage operational kill chain whereby the attacker will begin with port scanning, move on to credential brute forcing, perform privilege escalation and then establish a persistent C2 beacon. Correctly attributing such an attack requires a model of the chronological progression across successive observation windows.
+
+\textbf{Recurrent Architectures:} Recurrent neural networks model sequence dependencies by updating hidden states across discrete steps. The Long Short-Term Memory (LSTM) network \cite{hochreiter1997long} and Gated Recurrent Unit (GRU) \cite{cho2014learning} mitigate vanishing gradients through gated cell states. In network security, Yin et al. \cite{yin2017deep} and Vinayakumar et al. \cite{vinayakumar2019deep} demonstrated that recurrent sequence models effectively identify temporal dependencies across sequential flow records, outperforming memoryless classifiers on multi-step attacks. Bidirectional variants (e.g., BiGRU) enhance temporal representations by processing input sequences in both forward and reverse chronological order.
+
+\textbf{Transformers and Temporal Fusion:} Vaswani et al. \cite{vaswani2017attention} introduced the Transformer architecture, replacing recurrent transitions with multi-head self-attention. For more complex time series, Lim et al. \cite{lim2021temporal} developed the Temporal Fusion Transformer (TFT). The TFT incorporates recurrent layers for local temporal processing, Variable Selection Networks (VSN) for feature gating, Gated Residual Networks (GRN) for adaptive non-linearity, and interpretable multi-head self-attention. Although originally developed for forecasting economic and physical time series, the architectural transparency of TFT provides valuable inductive biases for security operations.
+
+\textbf{Dynamic and Temporal Graph Neural Networks:} Dynamic Graph Neural Networks (DGNNs) are designed to track the topological and temporal evolution of graphs over time. Dynamic graph models can be broadly divided into two formulations:
+\begin{enumerate}
+    \item \textit{Continuous-time event graphs:} Models such as Temporal Graph Networks (TGN) \cite{rossi2020temporal} update their memory state on a continuous stream of events. In the domain of host-level security, King et al. \cite{king2023edgetorrent} developed EdgeTorrent, which applies a streaming message-passing neural network to system provenance graphs derived from host audit logs (evaluated on StreamSpot, DARPA Transparent Computing, and UNSW-NB15). However, continuous-time event tracking is computationally expensive and can become a bottleneck for high-throughput line-rate NetFlow processing.
+    \item \textit{Discrete-time snapshot sequences:} Discrete models partition network traffic into a sequence of consecutive time windows, creating snapshot graphs $\mathcal{S} = (\mathcal{G}_1, \dots, \mathcal{G}_T)$. DySAT \cite{sankar2020dysat} pioneered alternating spatial graph convolutions and temporal self-attention across graph snapshots. In network security, Van Langendonck et al. \cite{vanlangendonck2024pptgnn} developed PPT-GNN, which combines intra-window and inter-window structural information across sliding-window NetFlow graphs and pre-trains on an unsupervised link prediction task (evaluated on NF-UNSW-NB15, NF-ToN-IoT, and NF-BoT-IoT). Dai et al. \cite{dai2026timestamp} constructed sequences of $T=10$ temporal NetFlow graphs and combined spatial E-GraphSAGE convolutions with an LSTM recurrent backbone and multi-view contrastive pre-training across BoT-IoT, ToN-IoT, UNSW-NB15, and NF-UNSW-NB15-v3. In the supervised setting, Xu et al. \cite{xu2025gtcng} proposed GTCN-G, which maps network flows to a line graph and organizes feature learning into four parallel branches: a Gated Temporal Convolution Network (G-TCN) for temporal features, an adaptive Graph Convolutional Network (GCN) for spatial diffusion, a multi-head Graph Attention Network (GAT) for neighbourhood aggregation, and a residual branch concatenating original flow-level (line-graph node) features to address class imbalance on UNSW-NB15 and ToN-IoT. Although these architectures capture temporal dependencies across successive time windows, they either lack a dedicated recurrent backbone, rely on standard LSTM averaging without burst-preserving bypass paths, or lack post-hoc axiomatic explainability.
+\end{enumerate}
+
+\textbf{The Traffic Regime Dilemma:} One of the key unresolved challenges in dynamic graph intrusion detection is that the temporal dynamics of the various attack regimes diverge sharply. In progressive multi-stage kill chains, sequence order is critical: clear sequential dependencies exist across stages that require temporal modeling. In high-rate volumetric floods (e.g., UDP/SYN floods), the attack manifests as an instantaneous traffic burst in a single window with no sequential build-up. As an architectural motivation for this thesis, we posit that multi-window temporal attention can act as a localized low-pass filter over sequence representations. In volumetric floods, unweighted softmax averaging effectively smooths out sharp burst signals across benign historical steps, creating a fundamental trade-off between kill-chain topological awareness and volumetric burst sensitivity. This motivates our design of bypasses that retain instantaneous burst dynamics alongside sequential context.
+
+\section{Explainable AI and the Attention-as-Explanation Debate}
+\label{sec:lit_xai}
+
+Because intrusion detection systems govern high-impact operational actions (e.g., isolating production servers, severing network segments), analysts in Security Operations Centers (SOCs) require verifiable explanations for model predictions.
+
+\textbf{Feature Attribution and Subgraph Explainability:} Model-agnostic post-hoc explanation methods locally approximate complex model behavior. LIME \cite{ribeiro2016why} constructs an interpretable surrogate model by perturbing the input instance, while SHAP \cite{lundberg2017shap} computes Shapley values from cooperative game theory to assign fair marginal feature contributions. For neural architectures specifically, Sundararajan, Taly, and Yan \cite{sundararajan2017axiomatic} proposed Integrated Gradients (IG), an axiomatic path-integral method that computes the integral of gradients along a straight line from a neutral baseline $x'$ to the input $x$:
+\begin{equation}
+\text{IG}_i(x) = (x_i - x'_i) \times \int_0^1 \frac{\partial F(x' + \alpha (x - x'))}{\partial x_i} d\alpha
+\end{equation}
+Integrated Gradients satisfies two fundamental axioms: \textit{completeness} (the attributions sum to the difference between the model output and the baseline, $\sum_i \text{IG}_i(x) = F(x) - F(x')$) and \textit{implementation invariance}. In practice, the continuous path integral is evaluated via a 50-step Riemann sum, providing an empirical approximation of completeness; the measured completeness error $|\sum_i \text{IG}_i(x) - (F(x) - F(x'))|$ is reported in Section~\ref{subsec:ig_implementation} (averaging below $0.88\%$). For graph architectures, GNNExplainer \cite{ying2019gnnexplainer} identifies the minimal subgraph and node feature mask that maximizes mutual information with the target prediction.
+
+\textbf{The Attention-as-Explanation Debate:} In attention-based architectures, attention weights are routinely used as an explanation for model decisions. However, a prominent debate in the ML literature questions whether this is valid:
+\begin{itemize}
+    \item Jain and Wallace \cite{jain2019attention} (\textit{``Attention is not Explanation''}) and Serrano and Smith \cite{serrano2019attention} demonstrated that self-attention weights frequently show weak correlation with empirical gradient-based feature importance and that alternative attention distributions can yield identical predictions with entirely different weightings.
+    \item Wiegreffe and Pinter \cite{wiegreffe2019attention} (\textit{``Attention is not not Explanation''}) countered that attention weights can provide valid, plausible explanations under certain circumstances, provided one distinguishes between \textit{faithfulness} (whether attention reflects the internal decision process) and \textit{plausibility} (whether attention conforms to domain intuition).
+\end{itemize}
+
+This debate is directly relevant to temporal sequence modeling in NIDS. When multi-head self-attention is applied to snapshot sequences, the learned attention weights tend to spread uniformly across the observation windows. While effective as context smoothing, this provides no actionable root-cause explanations for analysts. Verifiable interpretability therefore requires complementary path-integral attributions grounded directly in physical telemetry features. In Chapter~\ref{ch:results}, we examine this issue in spatio-temporal intrusion detection by measuring the entropy of temporal self-attention distributions under sequence order permutations and comparing attention-derived saliency against axiomatic Integrated Gradients.
+
+\section{Benchmark Datasets and Operational Regimes}
+\label{sec:lit_datasets}
+
+Evaluating a network intrusion detection system requires standardized benchmark datasets representative of realistic network architectures, modern threat typologies, and operational stress conditions.
+
+\textbf{Limitations of Legacy Benchmarks:} Early intrusion detection work relied on datasets such as KDD99 and DARPA. Ring et al. \cite{ring2019comparative} and Sommer and Paxson \cite{sommer2010outside} documented pervasive flaws in these benchmarks: artificial traffic generation artifacts, outdated attack vectors, redundant records, and the absence of a standardized NetFlow telemetry schema. Later benchmarks such as raw CIC-IDS2017 \cite{sharafaldin2018cicids} introduced more modern attack types, but independent audits revealed packet transmission errors and missing flows \cite{engelen2021troubleshooting, liu2022error}, while proprietary feature sets impeded cross-dataset comparison \cite{sarhan2022standard}.
+
+\textbf{Standardized NetFlow Benchmarks (v2 and v3 Suites):} To overcome cross-dataset incompatibility, Sarhan, Layeghy, and Portmann \cite{sarhan2022standard} developed the standardized NetFlow dataset framework, defining a common 43-feature schema derived from raw PCAP streams across established testbeds. To incorporate temporal traffic dynamics, Luay et al. \cite{luay2025time} created the NetFlow-v3 suite (comprising NF-ToN-IoT-v3, NF-BoT-IoT-v3, and NF-UNSW-NB15-v3), extending flow descriptors with precise timestamps and inter-packet arrival time (IPAT) metrics:
+\begin{itemize}
+    \item \textbf{NF-ToN-IoT-v3:} Based on the ToN-IoT testbed at UNSW Canberra \cite{alsaedi2020ton}, this benchmark captures large-scale enterprise server and industrial IoT telemetry across diverse services (HTTP, HTTPS, DNS) and multi-class attacks (backdoors, injection, ransomware, password brute-force). Its main operational challenge is false alarm (FPR) suppression amidst dominant benign traffic.
+    \item \textbf{NF-BoT-IoT-v3:} Based on the BoT-IoT testbed \cite{koroniotis2019towards}, this benchmark focuses on massive volumetric DoS and DDoS flood attacks generated by compromised IoT devices. Its main operational challenge is detecting large, instantaneous volumetric spikes.
+    \item \textbf{NF-UNSW-NB15-v3:} Based on the UNSW-NB15 dataset \cite{moustafa2015unsw}, this benchmark provides a standard NetFlow representation of mixed synthetic and real contemporary enterprise network traffic.
+\end{itemize}
+
+\textbf{Cyber-Range IoT Kill-Chain Benchmark (Gotham Dataset 2025):} Belarbi et al. \cite{belarbi2025gotham} introduced the Gotham Dataset 2025, developed as part of a joint research project between Cardiff University and Toshiba Europe. Built on an open-source GNS3-based cyber-range emulating a smart environment infrastructure, the dataset models 78 heterogeneous emulated IoT devices running protocols including MQTT, CoAP, and RTSP. Unlike traditional volumetric datasets, Gotham explicitly captures multi-stage threat lifecycles from port scanning through Telnet brute-force, Mirai botnet propagation, and Merlin command-and-control (C\&C) beaconing across multiple subnets.
+
+\section{Comparative Synthesis of Intrusion Detection Literature}
+\label{sec:lit_synthesis_gaps}
+
+To conduct a systematic evaluation of existing intrusion detection frameworks, we summarise the prior work and the associated research gaps across three comparative matrices. Table \ref{tab:foundational_and_static_nids} tracks the evolution of NIDS paradigms from signature-based matching and tabular ML through to static graph-based architectures; Table \ref{tab:spatiotemporal_nids_comparison} compares the state-of-the-art spatio-temporal models against the proposed MC-STGAT-IDS framework across the spatio-temporal, self-supervised, burst mitigation and explainability dimensions; and Table \ref{tab:research_gaps} maps the identified gaps to the limitations of the prior art as well as our own empirical validation.
+
+The existing frameworks look at just one aspect of the network intrusion detection problem in isolation. The tabular ML and non-graph sequence models assess flows without any consideration of the relational host communication topology. The static graph models do capture the host interaction graphs, but they assess only isolated observation windows with no notion of temporal kill-chain progression. The newer spatio-temporal GNNs do combine snapshot graphs with temporal convolutions or recurrent layers, yet they can be subject to low-pass temporal dilution under sudden volumetric spikes (as empirically characterized for our MC-STGAT-IDS baseline in Section~\ref{sec:results_nfbot}). They also lack any grounded, axiomatic explainability. To our knowledge, MC-STGAT-IDS is the first framework to combine a burst-preserving spatio-temporal highway bypass with a decoupled momentum contrastive memory queue and an axiomatic Integrated Gradients explainability analysis based on physical telemetry features.
+
+\subsection{Identified Research Gaps and Thesis Contributions}
+\label{sec:identified_research_gaps}
+
+The literature review of the graph representation learning and intrusion detection literature identifies four research gaps:
+
+\begin{enumerate}
+\item \textbf{Absence of a Unified Momentum-Contrastive Spatio-Temporal and Explainable Framework:} Although several recent papers have explored spatio-temporal graph modeling and self-supervised pretraining for network intrusion detection (e.g., PPT-GNN \cite{vanlangendonck2024pptgnn} and the contrastive framework of Dai et al. \cite{dai2026timestamp}), to our knowledge no prior work has combined all of the following in a single framework: (i) an edge-attributed GAT spatial encoder pre-trained with a decoupled momentum-contrastive memory queue (MoCo-style); (ii) a Temporal Fusion Transformer backbone with a dense highway bypass to preserve high-rate volumetric bursts; (iii) a multi-tier explainability framework combining attention entropy, Variable Selection Network gating, and axiomatic Integrated Gradients attributions; and (iv) systematic empirical evaluation across orthogonal kill-chain, enterprise server, and volumetric flood regimes.
+\end{enumerate}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{1.0}
+\setlength{\tabcolsep}{3.5pt}
+\caption{Evolution of Intrusion Detection Paradigms}
+\label{tab:foundational_and_static_nids}
+
+\begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash}p{2.5cm} >{\raggedright\arraybackslash}p{2.2cm} >{\raggedright\arraybackslash}p{1.8cm} >{\raggedright\arraybackslash}p{1.6cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Framework / Model} & \textbf{Input Telemetry} & \textbf{Graph Topology} & \textbf{Temporal Scope} & \textbf{Primary Operational Strengths} & \textbf{Fundamental Architectural Limitations} \\
+\midrule
+\textbf{Snort} \newline (Roesch, 1999) \cite{roesch1999snort} & 
+Raw packet bytes \& headers & 
+None (Flat) & 
+Stateless & 
+Deterministic byte matching; zero training cost; ultra-low latency on known signatures. & 
+Completely blind to zero-day exploits, payload encryption, and multi-stage kill chains. \\
+\midrule
+\textbf{XGBoost} \newline (Chen \& Guestrin, 2016) \cite{chen2016xgboost} & 
+Tabular NetFlow / IPFIX vectors & 
+None (Flat) & 
+Isolated flows & 
+High inference throughput; strong baseline on statistical tabular features; tabular feature ranking. & 
+Ignores host communication topology; cannot detect coordinated multi-host threats. \\
+\midrule
+\textbf{CNN-LSTM-}\newline\textbf{Attn} \newline (Phalaagae et al., 2025) \cite{phalaagae2025hybrid} & 
+Sequential flow feature vectors & 
+None (Euclidean) & 
+Recurrent (LSTM) & 
+Models intra-flow byte patterns and short-term sequential temporal dependencies. & 
+Treats network streams as flat Euclidean sequences; blind to non-Euclidean host graph topology. \\
+\midrule
+\textbf{Flow-}\newline\textbf{Transformer} \newline (Manocchio et al., 2024) \cite{manocchio2023flowtransformer} & 
+Multi-flow tabular records & 
+None (Euclidean) & 
+Multi-head attention & 
+Captures long-range sequential relationships across consecutive tabular flows. & 
+Quadratic complexity $\mathcal{O}(L^2)$ in sequence length; blind to structural host relationships. \\
+\midrule
+\textbf{E-GraphSAGE} \newline (Lo et al., 2022) \cite{lo2022e-graphsage} & 
+Directed host communication flows & 
+Static host interaction graph & 
+Isolated snapshot & 
+Concatenates edge flow features directly into neighborhood message passing. & 
+Evaluates isolated static observation windows; cannot track multi-step kill chains across time. \\
+\midrule
+\textbf{Anomal-E} \newline (Caville et al., 2022) \cite{caville2022anomal} & 
+Dual edge-line graph representation & 
+Static dual line graph & 
+Isolated snapshot & 
+Deep Graph Infomax (DGI) pretraining without labels; high precision on high-rate edge anomalies. & 
+Static single-window evaluation; lacks temporal sequence memory; prone to alert fatigue under drift. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\newpage
+
+\begin{enumerate}[resume]
+\item \textbf{Attention Low-Pass Dilution in Volumetric Flood Regimes:} Standard temporal attention mechanisms distribute weights across the entire historical observation window. While effective for progressive multi-step kill chains, this smoothing acts as a low-pass filter that dilutes high-amplitude volumetric spikes (e.g., DoS/DDoS bursts) and elevates intrusion miss rates. The closest related feature preservation technique we are aware of is the residual branch in GTCN-G \cite{xu2025gtcng}, which concatenates the original flow-level (line-graph node) features with the aggregated neighborhood embeddings to address class imbalance. The dense highway in this work operates across the temporal sequence to mitigate the low-pass dilution that occurs during high-rate floods, whereas the residual branch in GTCN-G operates purely within spatial message passing. To our knowledge, existing dynamic graph IDS architectures do not incorporate a multi-scale temporal highway bypass of this type.
+\end{enumerate}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{1.0}
+\setlength{\tabcolsep}{3.5pt}
+\caption{Comparative Analysis of Spatio-Temporal NIDS Architectures}
+\label{tab:spatiotemporal_nids_comparison}
+
+\begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash}p{2.4cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{2.2cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{2.3cm} @{}}
+\toprule
+\textbf{Framework / Reference} & \textbf{Spatial Graph Formulation} & \textbf{Temporal Sequence Backbone} & \textbf{Self-}\newline\textbf{Supervised}\newline\textbf{Protocol} & \textbf{Volumetric Flood Handling} & \textbf{Explainability (XAI) Support} \\
+\midrule
+\textbf{EdgeTorrent} \newline (King et al., 2023) \cite{king2023edgetorrent} & 
+Dynamic system provenance graph & 
+Streaming provenance edge aggregation & 
+None \newline (Supervised) & 
+Not addressed & 
+None \newline (Black-box) \\
+\midrule
+\textbf{PPT-GNN} \newline (Van Langendonck, 2024) \cite{vanlangendonck2024pptgnn} & 
+GCN / GAT snapshot aggregation & 
+Temporal neighbor aggregation & 
+Dynamic link prediction & 
+Not addressed & 
+None \newline (Black-box) \\
+\midrule
+\textbf{GTCN-G} \newline (Xu et al., 2025) \cite{xu2025gtcng} & 
+Line-graph representation & 
+Gated Temporal Convolution (TCN) & 
+None \newline (Supervised) & 
+Line-graph residual feature injection & 
+None \newline (Black-box) \\
+\midrule
+\textbf{Dai et al.} \newline (2026) \cite{dai2026timestamp} & 
+GNN snapshot encoder & 
+LSTM recurrent cells & 
+Spatio-temporal contrastive (GCL) & 
+Not addressed & 
+Qualitative temporal attention only \\
+\midrule
+\textbf{MC-STGAT-}\newline\textbf{IDS (This Work)} & 
+\textbf{Edge-Attributed GAT} (10-dim vectors) & 
+\textbf{2-Layer BiGRU + TFT Backbone} & 
+\textbf{Decoupled MoCo} ($K = 4{,}096$) & 
+\textbf{Dense Highway Bypass} ($h_{\text{snap}}, h_{\text{max}},$\newline$h_{\text{mean}}, h_{\text{vel}}$) & 
+\textbf{Axiomatic Integrated Gradients} (approx. completeness) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{enumerate}[resume]
+\item \textbf{The Sequence-Attention Interpretability Gap:} Sequence models are often interpreted via their attention weights. The attention-as-explanation literature \cite{jain2019attention, serrano2019attention}, however, shows that attention weights can be diffuse and do not directly track feature importance. In dynamic NIDS, sequence-level attention does not ensure reliable feature-level attribution; we observe this empirically in Chapter~\ref{ch:results}, where temporal self-attention entropy remains virtually unchanged under sequence-order permutations ($\Delta\mathcal{H} = -0.0017$ nats), the performance drop under full shuffling is largely attributable to label displacement in the terminal snapshot (prefix permutation drops just $-0.92$ pp), and uniform mean pooling matches self-attention accuracy within 0.43 pp. This indicates that temporal attention acts as an associative context smoother rather than encoding sequence order or localizing features, motivating grounded, axiomatic path-integral attributions (e.g., Integrated Gradients) applied directly to the spatial input graph.
+\end{enumerate}
+
+\clearpage
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{0.95}
+\setlength{\tabcolsep}{3.5pt}
+\caption{Systematic Research Gap Analysis and Thesis Contributions}
+\label{tab:research_gaps}
+
+\begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash}p{2.8cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Identified Research Gap} & \textbf{Limitations of Prior Art} & \textbf{MC-STGAT-IDS Formulation} & \textbf{Empirical Thesis Validation} \\
+\midrule
+\textbf{Fragmented Spatio-Temporal Modeling} & 
+Static GNNs (E-GraphSAGE, Anomal-E) omit temporal chains; temporal models lack momentum-contrastive SSL pretraining. & 
+Decoupled MoCo-GAT ($K = 4{,}096$) coupled with BiGRU-TFT sequence backbone. & 
+Gotham Macro-$F_1 = 0.6444$ (+17.7\% vs.\ E-GraphSAGE $0.5475$); 0 missed attacks across 14 episodes ($119/119$ seqs); MoCo reaches $0.7150$ vs.\ $0.5083$ for BYOL. \\
+\midrule
+\textbf{Attention Low-Pass Dilution Under Floods} & 
+Temporal attention smoothing normalizes burst surges into local averages, causing 30.54\% miss rate on floods (Vanilla TFT). & 
+Dense Spatio-Temporal Highway bypasses attention smoothing with multi-scale conduits ($h_{\text{snap}}, h_{\text{max}}, h_{\text{mean}}, h_{\text{vel}}$) to GRN mixer. & 
+Reduces NF-BoT miss rate from 30.54\% to 0.36\% (ensemble, $558/560$ intercepted; 9.82\% single) at containment $\tau=0.100$ (supervised baselines achieve $0.00\text{--}0.18\%$). \\
+\midrule
+\textbf{Sequence-Attn.}\newline\textbf{Interpretability Gap} & 
+Attention weights act as diffuse context smoothers ($\Delta \mathcal{H} = -0.0017$ nats under shuffle; prefix drop is $-0.92$ pp; mean-pooling matches within $0.43$ pp). & 
+Axiomatic path-integral Integrated Gradients applied directly to input graph features (50-step Riemann sum). & 
+High Gini sparsity ($G = 0.81\text{--}0.89$) isolates physical telemetry observables (outbound packet size, ACK ratio, byte volume, protocol encoding; Table~\ref{tab:ig_reliance}). \\
+\midrule
+\textbf{Isolated Single-Regime Evaluations} & 
+Prior studies evaluate architectures on single benchmarks, concealing trade-offs between topology, imbalance, and volume. & 
+The Operational Triad: simultaneous stress-testing across multi-stage kill chains, enterprise servers, and volumetric floods. & 
+Triad benchmarks: Gotham IoT ($0.00\%$ FNR), NF-ToN-IoT-v3 ($7.31\%$ FPR, $-71.7\%$ vs.\ Anomal-E), and NF-BoT-IoT-v3 ($0.36\%$ FNR). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{enumerate}[resume]
+\item \textbf{Lack of Cross-Regime Empirical Benchmarking:} Intrusion detection studies typically evaluate models on a single dataset or a single attack type. To our knowledge, the literature lacks systematic empirical benchmarking across orthogonal operational regimes—namely multi-stage kill chains (Gotham IoT), enterprise false alarm suppression under severe class imbalance (NF-ToN-IoT-v3), and instantaneous volumetric flood saturation (NF-BoT-IoT-v3).
+\end{enumerate}
+
+The MC-STGAT-IDS framework developed in this thesis is designed to deal with each of these architectural and empirical issues in turn.

@@ -1,0 +1,22 @@
+% === Abstract ===
+\chapter*{Abstract}
+\thispagestyle{plain}
+\enlargethispage{\baselineskip}
+\addcontentsline{toc}{chapter}{Abstract}
+
+\vspace{0.1cm}
+{\centering\textbf{\large MC-STGAT-IDS: Momentum-Contrastive Spatio-Temporal Graph Attention Network for Edge-Native Intrusion Detection in IoT Networks}\par}
+
+\vspace{0.15cm}
+
+\begin{spacing}{1.02}
+Signature-based intrusion detection systems are unable to detect novel or multi-stage attacks. Machine learning-based systems, in contrast, typically analyze isolated flows and do not incorporate host graph topology, temporal context, or verifiable explanations. This thesis introduces Momentum-Contrastive Spatio-Temporal Graph Attention Networks for Intrusion Detection (MC-STGAT-IDS). The proposed system consists of a spatial graph attention encoder pre-trained with momentum contrast (MoCo v2), a Temporal Fusion Transformer with a dense highway bypass to address instantaneous bursts, and axiomatic Integrated Gradients for attribution. A random encoder control demonstrates that the isolated benefit of contrastive pre-training is not established; the observed gains are attributable to the complete pipeline rather than the contrastive pre-training objective alone (Chapter 8). The system is evaluated across three separate operational regimes: Gotham IoT (multi-stage kill chains), NF-ToN-IoT-v3 (enterprise server NetFlow), and NF-BoT-IoT-v3 (volumetric floods).
+
+On Gotham IoT, at the validation-selected threshold $\tau = 0.4874$, the ensemble achieves a 7-class Macro-F1 of 0.6444, representing a 7.0\% relative gain over the 7-class BYOL ensemble (0.6021) and a 17.7\% gain over E-GraphSAGE (0.5475). The 5-class active Macro-F1 is 0.8800, and the nominal 7-class Macro-F1 is 0.6286, with zero missed intrusions across 14 independent attack episodes ($N = 119$ sequences; Rule of Three 95\% upper bound: 21.43\%). On NF-ToN-IoT-v3, at the validation-selected threshold $\tau = 0.4804$, the system achieves a Macro-F1 of 0.7932, with false alarms reduced to 7.31\% (a 71.7\% relative reduction compared to Anomal-E at 25.81\%). On NF-BoT-IoT-v3, at the validation F1-optimal threshold $\tau = 0.7561$, the system achieves a binary F1 of 0.9389 (1.25\% FNR, 26.32\% FPR). These results indicate that volumetric floods represent a regime in which localized snapshot models lead, while temporal smoothing requires highway routing.
+
+Ablation experiments reveal a 27.57-point Macro-F1 decrease under full sequence permutation, although this control is confounded by terminal snapshot labeling. The fixed Step-10 prefix permutation control reduces the drop to less than 1 percentage point (0.92 pp), while uniform mean pooling is within 0.43 percentage points (0.9916 vs.\ 0.9873) of self-attention accuracy. The decision query allocates 64\% of its attention mass to the onset of Step 1; however, the prefix permutation and uniform mean pooling controls indicate that attention weighting is not critical for decision-making. The recurrent backbone's role in encoding internal trajectory order remains unresolved. Integrated Gradients yield sparse feature attributions across attack families (Gini $G = 0.81\text{--}0.89$) and identify the telemetry features to which alert decisions are most sensitive.
+
+\vspace{0.15cm}
+\noindent
+\textbf{Keywords:} Intrusion Detection System, Graph Attention Networks, Self-Supervised Learning, Spatio-Temporal Modeling, Explainable Artificial Intelligence, Network Security
+\end{spacing}

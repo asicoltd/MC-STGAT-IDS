@@ -1,0 +1,121 @@
+% =============================================================
+% Chapter 1: Introduction
+% =============================================================
+\chapter{Introduction}
+
+Modern enterprise networks and decentralized Internet of Things (IoT) deployments aggregate high-velocity NetFlow and IPFIX telemetry across perimeter switches, yet production intrusion detection systems continue to rely primarily on isolated per-flow classifiers or static graph snapshots that discard multi-step chronological progression. While isolated statistical anomalies can be flagged at the individual packet level, sophisticated cyber campaigns (including multi-stage reconnaissance, credential brute-forcing, lateral movement, and distributed denial-of-service (DDoS) surges) exhibit structural topology and temporal dynamics that are lost in isolated per-flow or static-snapshot analysis, whether the signal is a progressive multi-stage kill chain or an instantaneous volumetric burst. This thesis addresses the challenge of jointly modeling spatial graph topology, temporal sequence dynamics, and cross-domain transferability under severe label scarcity.
+
+\section{Problem Statement}
+
+Network intrusion detection systems (NIDS) operating in high-throughput enterprise cores and decentralized IoT infrastructures confront three structural operational bottlenecks: precursor blindness to multi-stage kill chains, excessive false alarm fatigue that overwhelms Security Operations Centers (SOCs), and extreme class imbalance where malicious events in uncurated production telemetry represent a minuscule fraction of total flow records, incurring severe operational false-alarm costs \cite{sommer2010outside, vielberth2020security}. While curated research benchmarks oversample attack sequences to enable supervised training, operational telemetry contains billions of benign events. In this environment, existing detection paradigms exhibit fundamental limitations:
+
+\textbf{Limitations of Signature-Based IDS:} The classic signature-based approach (e.g., Snort) compares packet payloads against a catalog of known attack rules \cite{roesch1999snort}. This method is ineffective against zero-day attacks, polymorphic malware, or attacks specifically designed to evade detection by altering byte patterns. As demonstrated by Sommer and Paxson \cite{sommer2010outside} in their work on machine learning for IDS, closed-world signature matching is inadequate in real enterprise environments, where benign activity is constantly changing and may closely resemble attack anomalies, and polymorphic attacks can circumvent these rules.
+
+\textbf{Static Feature Engineering:} Many machine learning-based IDS approaches treat network flows as static observations at a single point in time, thereby ignoring the temporal nature of network traffic. Kill chain attacks \cite{hutchins2011intelligence} progress through multiple stages (reconnaissance, weaponization, delivery, exploitation, installation, C2, actions on objectives) and exhibit strong temporal dependencies that are lost in snapshot-based analyses \cite{lo2022e-graphsage}.
+
+\textbf{Limited Temporal Modeling:} RNNs and LSTMs have been used in sequence-based intrusion detection \cite{hochreiter1997long, cho2014learning}. However, they often perform poorly on long-range dependencies and lack the interpretability required for security operations. While Transformer variants have been adapted to tabular flow sequences, to the best of our knowledge, the Temporal Fusion Transformer (TFT) \cite{lim2021temporal} (incorporating variable selection gating, recurrent sequence encoding, and interpretable multi-head attention) has not yet been applied to dynamic graph telemetry for network intrusion detection.
+
+\textbf{Domain Transfer Gap:} Network traffic from different domains (IoT environments, enterprise networks, cloud infrastructure) exhibits very different statistical characteristics. A model trained on one domain is likely to perform poorly on another and generally requires expensive retraining. Domain adaptation has been shown to work in Euclidean domains, yet a significant gap remains in transferring graph representations between distinct network domains. Transfer is hampered by non-stationary feature distributions and differing degree distributions between enterprise campuses and IoT environments \cite{lo2022e-graphsage, you2020graph}.
+
+\textbf{Data Scarcity in Emerging Threats:} New attack vectors (particularly those in IoT ecosystems) are inherently rare. This leads to severe class imbalance, creating a fundamental problem for supervised learning where the model sees very few examples of the attacks it must detect. Self-supervised learning (SSL) addresses this by leveraging vast quantities of unlabeled traffic, though its application to graph data remains nascent.
+
+\textbf{Lack of Explainability:} Deep learning models for intrusion detection generally operate as black boxes, making predictions without human-interpretable justification. Analysts require explanations to assess a detection's validity, prioritize responses, and build trust in the system. Applying XAI techniques to graph neural networks for IDS remains nascent and is constrained by the lack of axiomatic attributions derivable from physical network telemetry \cite{ying2019gnnexplainer, sundararajan2017axiomatic}.
+
+An architecture is therefore required that can learn robust topological representations without manual labels, model sequence dependencies over time without diluting instantaneous volumetric spikes, and provide feature-level explanations rooted in security telemetry.
+
+\section{Motivation}
+
+The architecture of MC-STGAT-IDS is based on three empirical observations about network telemetry and the intrusion detection problem:
+
+\textbf{Three Attack Regimes:} Network attacks manifest in three primary regimes, each requiring distinct analytical approaches:
+\begin{enumerate}
+    \item \textit{Kill chain attacks} (e.g., IoT botnet infiltration, APT campaigns) take place over extended time windows and require long-range temporal modeling to capture the progression from initial compromise to data exfiltration.
+    \item \textit{Enterprise core attacks} (e.g., lateral movement, credential theft, data exfiltration) exhibit structured communication patterns that can be effectively modeled using a graph-based structural approach with moderate temporal context.
+    \item \textit{Volumetric flood attacks} (e.g., DDoS, amplification attacks) are instantaneous in nature and can be detected from a single temporal snapshot of traffic volume and pattern.
+\end{enumerate}
+
+Existing intrusion detection architectures are generally regime-specific. Static graph detectors (e.g., E-GraphSAGE \cite{lo2022e-graphsage}, Anomal-E \cite{caville2022anomal}) are tuned to spatial connectivity in a single window, whereas recurrent tabular flow models are tuned to temporal progression and omit graph topology. We propose MC-STGAT-IDS, which fuses spatial graph attention with multi-scale sequence routing to capture both multi-phase kill chains and sub-second volumetric bursts in a single representation pipeline.
+
+\textbf{Graph Structure of Network Traffic:} Network traffic is inherently graph-structured: hosts are nodes, communications are edges, and traffic features form the attributes of both nodes and edges. GNNs are well suited to this structure in theory, though they have largely been limited to spatial (static) analysis. The dynamic graph formulation enables modeling of both the spatial and temporal dimensions of network attacks.
+
+\textbf{Self-Supervised Learning for Graphs:} Traditional GNN training in cybersecurity relies on labeled datasets, which are scarce, expensive to generate, and quickly become obsolete. Self-supervised learning on graphs, specifically momentum-contrastive approaches (MoCo \cite{he2020moco, chen2020mocov2} in particular), provides a viable path forward: learning useful representations from unlabeled traffic and transferring them to detection tasks. Queue-based contrastive pre-training on graphs has already been used in general; GCC \cite{qiu2020gcc} and graph contrastive augmentation are both well established \cite{you2020graph}. To the best of our knowledge (following a systematic search across IEEE Xplore, ACM Digital Library, and arXiv), no systematic evaluation has examined the use of a decoupled momentum queue on dynamic NetFlow graphs for network intrusion detection. This thesis addresses that gap.
+
+\section{Research Questions}
+
+This thesis addresses five interconnected research questions:
+
+\textbf{RQ1:} Does momentum-contrastive self-supervised pretraining on graph-structured network traffic lead to representations that outperform both supervised baselines and an alternative non-contrastive SSL method (BYOL) in downstream intrusion detection, and how large is that difference relative to seed and sampling variation?
+
+\textbf{RQ2:} How does Temporal Fusion Transformer modeling compare to static snapshot-based analysis in capturing time-dependent relationships in network traffic, and in which attack scenarios does temporal modeling provide the greatest benefit?
+
+\textbf{RQ3:} What is the quantitative contribution of sequence order versus sequence content to TFT performance, and to what extent does sequence permutation affect recurrent sequence encodings versus temporal self-attention distributions?
+
+\textbf{RQ4:} Can knowledge transfer be achieved between different network domains (IoT, enterprise, botnet) via shared spatio-temporal representations, and what factors enable or hinder cross-domain generalization?
+
+\textbf{RQ5:} How do intrinsic sequence attention distributions compare to post-hoc axiomatic feature attributions (Integrated Gradients) in localizing malicious activity across attack typologies, and does attribution concentration (measured via Gini sparsity) vary systematically across attack families within progressive, multi-stage kill-chain regimes?
+
+\section{Research Objectives}
+
+Based on the research questions, this thesis pursues six specific objectives:
+
+\textbf{O1:} Design and implement a five-stage MC-STGAT-IDS pipeline that constructs dynamic temporal graphs from network traffic and processes them through a spatio-temporal GNN.
+
+\textbf{O2:} Develop a momentum-contrastive self-supervised pretraining framework for graph-structured network data, adapting the MoCo v2 approach to the graph domain with suitable augmentation.
+
+\textbf{O3:} Integrate a Temporal Fusion Transformer into the IDS pipeline, incorporating its Variable Selection Network, recurrent sequence backbone (2-layer Bidirectional GRU, BiGRU), interpretable multi-head attention, and gated residual networks for temporal sequence modeling.
+
+\textbf{O4:} Design a joint multi-task classification head to perform both binary attack detection and multi-class attack classification simultaneously, trained jointly via weighted loss combinations.
+
+\textbf{O5:} Develop a multi-tier XAI framework linking intrinsic sequence dynamics (TFT attention entropy and VSN gating) to post-hoc axiomatic feature attribution (Integrated Gradients) and quantitatively evaluate attribution sparsity across attack types using Gini coefficients.
+
+\textbf{O6:} Perform a comprehensive empirical evaluation across three disparate datasets (Gotham IoT, NF-ToN-IoT-v3, NF-BoT-IoT-v3), assessing performance across attack types, temporal regimes, and cross-domain transfer.
+
+\section{Research Contributions}
+
+This thesis makes the following contributions to the field of intrusion detection:
+
+\begin{itemize}
+    \item \textbf{Five-Stage MC-STGAT-IDS Pipeline:} A novel end-to-end pipeline that constructs temporal graphs from network traffic (10\,s window, 1\,s stride, $L=10$ steps), runs them through a 3-layer GAT spatial encoder (4 heads, $D=128$), processes the sequences via a TFT with multi-scale skip routing, and produces predictions via joint binary and multi-class classification heads.
+
+    \item \textbf{MoCo-Contrastive GAT Pretraining for IDS:} Applies momentum-contrastive self-supervised learning to graph-structured network telemetry from uncurated NetFlow traffic, learning spatial representations before sequence-level supervision. A random encoder control (§6.5.1) confirms that pretraining by itself is not the source of the downstream performance gain: snapshot linear probes on random, supervised, and MoCo-frozen encoders are statistically indistinguishable. The reported performance therefore reflects the full spatio-temporal pipeline; the marginal contribution of contrastive pretraining is an open ablation (Chapter 8, RQ1). On Gotham IoT, at the validation-selected threshold $\tau = 0.4874$, the MoCo-frozen 3-seed ensemble achieves an ensemble 7-class Macro-F1 of 0.6444 (member mean $0.6097 \pm 0.0828$; 5-class active Macro-F1 of 0.8800, nominal 7-class 0.6286; single-seed 0.6754) with zero missed intrusions across 14 independent attack episodes ($N = 119$ sequences; Rule of Three 95\% upper bound: $3/14 \approx 21.43\%$), giving a $+7.0\%$ relative gain over the 7-class BYOL ensemble (0.6021; $+10.2\%$ single-seed 0.6754 vs.\ 0.6127), $+17.7\%$ over edge-featured E-GraphSAGE (0.5475), 0.3402 for GraphSAGE, and 0.0822 for Anomal-E on the same sequence units. In a controlled sequence ablation restricted to the active classes, MoCo pretraining achieves an active-class Macro-F1 of 0.7150 vs.\ 0.5083 for BYOL ($+40.7\%$ relative gain).
+
+    \item \textbf{Regime-Dependent Temporal Dynamics:} To our knowledge, this is one of the first systematic studies of Temporal Fusion Transformers as a sequence backbone for graph intrusion detection (the task in this case is per-window classification rather than multi-horizon forecasting). It finds three regime-dependent results: a $+10.22$\,pp active-class Macro-F1 gain over static snapshot modeling on progressive kill chains (Gotham IoT; 0.7150 vs.\ 0.6128 at $L=1$, restricted to classes present in training); an operational 5.11\,pp Macro-F1 penalty on stationary enterprise telemetry (NF-ToN; 0.8613 to 0.8102), offset by the enterprise alert-economy benefits reported separately below; and a temporal smoothing bottleneck under volumetric flood saturation (NF-BoT).
+
+    \item \textbf{Sequence-Attention Discrepancy:} An empirical observation that the 27.57\,pp drop in active-class Macro-F1 under full sequence shuffling is almost entirely attributable to the displacement of the terminal snapshot $z_L$ under whole-sequence permutation. When Step 10 is held fixed in a prefix permutation, the drop on Gotham is only $-0.92$\,pp and uniform mean pooling is within 0.43\,pp of self-attention accuracy (0.9916 vs.\ 0.9873). This shows that attention weighting is not decision-critical: the terminal decision query is concentrated on Step 1 onset (64\% of attention mass), enabling early episode-onset localization, while the question of internal sequence-order encoding remains open (Chapter 8, RQ3).
+
+    \item \textbf{Enterprise False Alarm Suppression:} On enterprise traffic (NF-ToN-IoT-v3), at validation-selected operating threshold $\tau = 0.4804$, the MC-STGAT ensemble suppresses false alarms to 7.31\% FPR (slashing Anomal-E's 25.81\% FPR by 71.7\%) while maintaining strong binary detection (ensemble Binary F1 = 0.9774). In addition, this alert suppression involves a documented operational trade-off in fine-grained attack attribution: MC-STGAT yields lower multi-class Macro-F1 (ensemble 0.7932, 3-seed mean $0.7954 \pm 0.0384$; single-seed 0.7458) than supervised graph baselines ($0.82\text{--}0.88$), reflecting conservative prediction under class imbalance.
+
+    \item \textbf{Dense Spatio-Temporal Highway:} A novel multi-scale bypass architecture that mitigates the volumetric flood bottleneck on NF-BoT-IoT-v3. While the baseline vanilla TFT suffered from low-pass dilution (FNR = 30.54\%, F1 = 0.7605), the Dense Highway elevates single-seed Binary F1 to 0.8891 (Macro-F1 = 0.6454, FNR = 9.82\%). At the validation F1-optimal threshold $\tau = 0.7561$, the 3-seed ensemble achieves 0.9389 Binary F1 (FNR = 1.25\%, FPR = 26.32\%); evaluated under a pre-calibrated high-sensitivity containment threshold ($\tau = 0.100$), intrusion misses fall to just 0.36\% (FNR = 0.0036, stopping 558 of 560 attacks with only 2 misses, achieving 0.8986 Binary F1) at an elevated 50.20\% false alarm rate. Supervised graph baselines attain lower miss rates on NF-BoT ($0.00\text{--}0.18\%$; Section~\ref{sec:results_nfbot}), establishing that the highway's contribution is to restore sequence-model viability under flood saturation rather than surpass supervised snapshot models in this regime.
+
+    \item \textbf{Cross-Domain Transfer Evidence:} Evidence of limited, schema-dependent cross-domain transfer. Only one of the six off-diagonal transfer pairs shows effective transfer (NF-BoT to NF-ToN: ROC-AUC = 0.9117, Binary F1 = 0.9415). One pair shows weak positive transfer (Gotham to NF-BoT: ROC-AUC = 0.6322), and the other four pairs fall below chance (ROC-AUC 0.0764 to 0.4351: Gotham $\to$ NF-ToN at 0.0764, NF-ToN $\to$ NF-BoT at 0.1013, NF-ToN $\to$ Gotham at 0.2720, and NF-BoT $\to$ Gotham at 0.4351). The only effective transfer pair (NF-ToN and NF-BoT) shares a testbed lineage. The shared NetFlow v3 feature schema is therefore a necessary but not sufficient condition for transfer.
+
+    \item \textbf{Multi-Tier Explainability Framework:} An explainability framework that combines TFT attention entropy ($\mathcal{H}_{\text{context}} \approx 2.29\text{--}2.30$ nats context entropy, $\mathcal{H}_{\text{last}} = 1.3595$ nats terminal attention entropy, and $\mathcal{H}_{\text{orig}} = 1.6338$ nats sequence-wide attention entropy; Section~\ref{subsec:attention_entropy_formulation}, Table~\ref{tab:empirical_attention_diagnostics}), VSN selection weights, and axiomatic Integrated Gradients feature attributions ($G = 0.81\text{--}0.89$) to close the explainability gap left by diffuse temporal attention.
+\end{itemize}
+
+\section{Scope and Limitations}
+
+This research operates within several defined boundaries:
+
+\textbf{Dataset Scope:} Evaluation is performed on three datasets representing different attack domains: Gotham IoT (emulated cyber-range IoT traffic), NF-ToN-IoT-v3 (testbed enterprise server telemetry from UNSW Canberra), and NF-BoT-IoT-v3 (testbed botnet telemetry from the same facility). All three are testbed or cyber-range captures rather than live production traffic. While they provide broad coverage of IoT and enterprise attack vectors, they do not cover all attack types (e.g., web application attacks or email-based attacks).
+
+\textbf{Cross-Testbed Domain Shift:} Gotham IoT is an emulated cyber-range topology, whereas NF-ToN-IoT-v3 and NF-BoT-IoT-v3 are captures from physical laboratory testbeds at UNSW Canberra. Cross-dataset transfer between these distinct testbed topologies introduces significant shifts in topology, class priors, and traffic distribution. These domain shifts are explicitly measured in the cross-domain transfer results.
+
+\textbf{Batch Processing:} The current implementation processes traffic in 10-second windows with a 1-second stride. While this provides fine temporal resolution, real-time deployment would require streaming adaptations beyond the scope of this work.
+
+\textbf{Baseline Scope:} On the 424-sequence Gotham IoT test partition, we benchmark against seven primary models under identical chronological partitioning: one non-relational MLP, four supervised graph networks (GCN, Supervised GATv2, GraphSAGE, and E-GraphSAGE), the self-supervised DGI-based Anomal-E \cite{caville2022anomal}, and a spatio-temporal baseline without self-supervision (Supervised GATv2 + 2-Layer GRU; Table~\ref{tab:baselines}). BYOL, Random Forest, XGBoost, and the recurrent temporal ablation (Frozen MoCo + 2-Layer GRU) are reported as auxiliary ablations in Chapter~\ref{ch:results}. Continuous-time temporal graph networks (e.g., TGN \cite{rossi2020temporal}) and discrete-snapshot self-attention models (e.g., DySAT \cite{sankar2020dysat}) are not benchmarked and are treated as threats to validity in Section~\ref{sec:threats_validity}.
+
+\enlargethispage{3\baselineskip}
+\vspace{-4pt}
+\section{Thesis Organization}
+
+This thesis is organized into eight chapters:
+\begin{itemize}[noitemsep, topsep=0pt]
+    \item \textbf{Chapter 1 (Introduction):} Problem statement, research questions, contributions, and scope.
+    \item \textbf{Chapter 2 (Literature Review):} NIDS paradigms, GNNs, contrastive learning, temporal sequence modeling, and explainability.
+    \item \textbf{Chapter 3 (Dataset Overview and Exploratory Analysis):} Gotham IoT, NF-ToN-IoT-v3, and NF-BoT-IoT-v3 benchmarks, graph engineering, and the chronological split protocol.
+    \item \textbf{Chapter 4 (Methodology):} The five-stage MC-STGAT-IDS framework (MoCo spatial pretraining, TFT sequence modeling with Dense Highway, and multi-tier XAI).
+    \item \textbf{Chapter 5 (Experimental Setup):} Compute environments, evaluation metrics, baseline protocols, threshold calibration, and statistical confidence intervals.
+    \item \textbf{Chapter 6 (Results):} Multi-domain detection performance, contrastive representations, fine-tuning behavior, and controlled ablations.
+    \item \textbf{Chapter 7 (Discussion):} Architectural trade-offs, the sequence-attention discrepancy, and threats to validity.
+    \item \textbf{Chapter 8 (Conclusion):} Summary of key findings, operational implications, and future work.
+\end{itemize}

@@ -1,0 +1,195 @@
+% =============================================================
+% Chapter 7: Discussion and Critical Synthesis
+% =============================================================
+\chapter{Discussion and Critical Synthesis}
+\label{ch:discussion}
+
+The empirical evaluation across Gotham IoT 2025, NF-ToN-IoT-v3 and NF-BoT-IoT-v3 shows that the network intrusion detection requirements flip across traffic regimes: progressive multi-stage kill chains require temporal trajectory aggregation, whilst instantaneous volumetric floods are severely degraded by temporal smoothing unless they are explicitly bypassed via multi-scale skip conduits.
+
+\section{Synthesis of Empirical Discoveries}
+\label{sec:discussion_synthesis}
+
+The structural trade-offs between local spatial encoding and temporal context aggregation are very different across the three evaluation benchmarks.
+
+\subsection{Multi-Stage Kill Chain Dominance}
+
+On the Gotham IoT benchmark, the cyber attacks follow multi-stage kill chains, and at each stage there are very subtle, low-volume traces across the network topology.
+\begin{itemize}
+    \item \textbf{Macro-F1 performance on multi-stage traffic:} On the primary Gotham test benchmark, the MC-STGAT ensemble achieves a 7-class Macro-F1 of $0.6444$ (active-class Macro-F1 of $0.8800$, nominal 7-class of $0.6286$; single-seed $0.6754$), which is superior to the best edge-featured baseline E-GraphSAGE ($0.5475$ on the same sequence units, $+17.7\%$ relative), non-contrastive BYOL ($0.6021$ ensemble, $+7.0\%$ relative; single-seed $0.6127$), standard GraphSAGE ($0.3402$), and Anomal-E ($0.0822$). The seed-dispersion qualifier from Section~\ref{sec:threats_validity} item~1 applies, and no inferential superiority is claimed for any gap below the benchmark-specific standard deviation. In the controlled sequence ablation study on the active test classes, MoCo achieves an active-class Macro-F1 of $0.7150$ ($+40.7\%$ relative gain over BYOL's active-class score of $0.5083$). This improvement stems directly from joint spatio-temporal modeling: the spatial GAT captures the local communication subgraphs and the BiGRU backbone tracks the progressive state transitions over the 10-step horizon.
+    \item \textbf{Zero missed intrusions on Gotham IoT ($N=119$):} On the 10-step Gotham IoT test sequences under evaluation, the proposed architecture detects all active attack sequences ($\text{FNR} = 0.0000$, 0 misses out of 119 attack sequences; sequence-level Rule of Three 95\% CI: $[0.00\%, 2.52\%]$, independent episode-level Rule of Three bound: $3/14 \approx 21.43\%$) whilst maintaining $99.67\%$ of benign flows ($\text{FPR} = 0.33\%$).
+\end{itemize}
+
+\subsection{Enterprise Core False Alarm Suppression}
+
+In high-throughput enterprise networks (NF-ToN-IoT-v3), operational efficacy is constrained by false alarm fatigue:
+\begin{itemize}
+    \item \textbf{Ensemble Mitigation and Operational Calibration:} The 3-seed MC-STGAT ensemble brings enterprise false alarms down to $7.31\%$ ($\text{FPR} = 0.0731$) at its validation-selected threshold ($\tau = 0.4804$), providing a $71.7\%$ relative reduction over Anomal-E ($25.81\%$) and reducing false alarms by half compared to supervised GATv2 ($15.91\%$) and GraphSAGE ($13.76\%$). Single-seed MC-STGAT achieves an FPR of $12.04\%$, demonstrating effective operational false alarm mitigation under validation calibration.
+\end{itemize}
+
+\subsection{Volumetric Floods and The Dense Highway Bypass}
+
+Instantaneous volumetric flooding (NF-BoT-IoT-v3) revealed an unexpected failure mode in conventional temporal sequence architectures:
+\begin{itemize}
+    \item \textbf{The Low-Pass Temporal Filtering Dilemma:} As both the self-attention and recurrent layers compute a weighted temporal average over $L=10$ steps, any sudden sub-second volume spike becomes diluted across the preceding benign history. Vanilla TFT therefore suffers a $30.54\%$ false negative rate ($F_1 = 0.7605$).
+    \item \textbf{Dense Highway Bypass Formulation:} The Dense Spatio-Temporal Highway circumvents the temporal low-pass filtering effect by providing multi-scale skip connections ($h_{\text{snap}}, h_{\text{max}}, h_{\text{mean}}, h_{\text{vel}}$) directly to the GRN mixer. Single-seed MoCo reduces the FNR to $9.82\%$ ($F_1 = 0.8891$) and the 3-seed ensemble reduces the breach rate to \textbf{0.36\%} at the $\tau = 0.100$ containment threshold ($F_1 = 0.8986$; unconstrained argmax Macro-F1 $= 0.6013$, though the gated multi-class head fails under containment and gives a Macro-F1 of $0.1656$ as described in Chapter~6, §6.3.1), successfully catching 558 of the 560 attacks (Clopper-Pearson 95\% CI: $[0.04\%, 1.28\%]$). This volumetric breach mitigation comes at the cost of an elevated 50.20\% false alarm rate; this is an acceptable trade-off when containment is the primary objective and alert economy is secondary, for instance in an automated quarantine pipeline feeding into a downstream SOAR validation filter (Section~\ref{sec:discussion_limitations}). Crucially, whilst the Dense Highway recovers the Binary F1 to $0.8891$, its resulting ROC-AUC ($0.7866$ single-seed, $0.7169$ ensemble) remains considerably below the static spatial snapshot baseline ($0.8991$), confirming that temporal dilution is reduced rather than eliminated. In a deployment scenario where volumetric floods are the primary concern, a simpler regime-aware design that routes instantaneous traffic bursts straight to a static snapshot classifier is a viable alternative to sequence modeling.
+\end{itemize}
+
+\subsection{Empirical Case Study: Softmax Attention Dilution under Flooding}
+\label{sec:discussion_softmax_dilution}
+
+Graph message-passing theory and input telemetry dynamics together explain why conventional models are so badly affected by high-volume flood attacks (e.g., FPR $84.6\%\text{--}93.1\%$ on NF-BoT-IoT; Table~\ref{tab:nfbot_benchmark}). Crucially, as shown in Table~\ref{tab:nfbot_benchmark}, the non-relational static MLP baseline exhibits the very same failure mode ($\text{FPR} = 87.85\%$, Table~\ref{tab:nfbot_benchmark}). Since the MLP performs no graph convolution, no neighborhood aggregation, and no graph-level pooling, message-passing dilution cannot be the sole reason for the breakdown.
+
+Instead, the failure operates across two compounding levels:
+\begin{enumerate}
+    \item \textbf{Feature-level volume saturation:} Under very high packet flood rates, standard NetFlow features (flow duration, packet count, byte rate) suffer severe numerical saturation after z-score normalization. Both attack-flooded nodes and legitimate servers processing massive traffic volumes produce extreme outliers that saturate normalized feature ranges and destroy linear separability between benign and flood traffic at the input feature level. This explains why tabular and non-relational models (MLP FPR $87.85\%$, Random Forest FNR $43.04\%$; Tables~\ref{tab:nfbot_benchmark} and~\ref{tab:extended_baselines_benchmark}) degrade heavily on volumetric floods.
+    \item \textbf{Softmax attention dilution on graphs:} On graph architectures, this feature-level collapse is further compounded by the convex-combination constraint of neighborhood aggregation.
+\end{enumerate}
+
+In standard Graph Attention Networks, the message aggregated by target node i from its neighborhood $\mathcal{N}(i)$ is defined as:
+\begin{equation}
+\mathbf{h}_i = \sum_{j \in \mathcal{N}(i)} \alpha_{ij} \mathbf{W} \mathbf{x}_j, \quad \text{where } \sum_{j \in \mathcal{N}(i)} \alpha_{ij} = 1.0
+\end{equation}
+The attention coefficients $\alpha _{ij}$ are normalized via Softmax, so $\mathbf{h}_i$ is constrained to be a convex combination of the neighbor representations. If an attacker is carrying out a high-rate volumetric DoS/DDoS flood, the target node will be receiving tens of thousands of edges ($|\mathcal{N}(i)| \gg 1$). The Softmax constraint normalizes the total aggregated weight to 1.0, so the massive volume of packets is effectively divided by the size of the neighborhood and the surge is attenuated to a local average.
+
+To empirically verify this phenomenon, we traced $1,223,805$ individual NetFlow flows across $1,103$ temporal graphs on NF-BoT-IoT. At the final GAT layer (Layer 3), a target node enduring a $4,993$-edge flood exhibited an embedding norm of $\|\mathbf{h}\| = 10.73$, whereas a benign node during a routine $201$-edge burst produced an embedding norm of $\|\mathbf{h}\| = 19.19$ ($1.79\times$ larger). Subsequent graph-level pooling ($\mathbf{z}_G = \sum_k w_k \mathbf{h}_k$ with $\sum w_k = 1.0$) further flattens the representation space, driving the cosine similarity between flood graphs and benign graphs to $\cos(\mathbf{z}_{\text{flood}}, \mathbf{z}_{\text{benign}}) = 0.9990$.
+
+This is what drives the Dense Spatio-Temporal Highway, though the mechanism needs to be defined precisely. As formally defined in Section \ref{sec:dense_highway_arch} (Equations \ref{eq:highway_hsnap} to \ref{eq:highway_hvel}), all four conduits ($h_{\text{snap}}, h_{\text{max}}, h_{\text{mean}}, h_{\text{vel}}$) are pooled directly from the GAT spatial graph embeddings $\mathbf{Z} = \{z_1, \dots, z_L\}$, which are themselves the output of both the GAT softmax message passing and the graph-level reduction. The highway therefore does not bypass the spatial GAT convex combination bottleneck: the flattening referred to above ($\cos = 0.9990$) applies to the $z_t$ representations prior to temporal ingestion. What the highway does bypass is the temporal attention averaging across the 10 sequence steps. $h_{\text{max}}$ retains the unweighted element-wise peak across spatial states, $h_{\text{mean}}$ the unweighted window baseline and $h_{\text{snap}}$ the undiluted terminal state so that the self-attention convex combination does not smooth out an instantaneous burst confined to a single window. Routing the raw unnormalized node and edge attributes (e.g., raw packet and byte counts or degree surges) directly into the classification bypass to deal with the spatial GAT flattening at its source is left as future work. A sum aggregation GNN (GIN) or log degree feature variant was not evaluated, so the comparison cannot separate out the effect of the softmax normalization from the effect of other neighborhood aggregation choices, and that is an acknowledged limitation (Section \ref{sec:threats_validity}).
+
+\section{Theoretical Implications: Reconciling the Sequence Discrepancy}
+\label{sec:discussion_discrepancy}
+
+A major theoretical contribution of this thesis is in resolving the apparent paradox between diffuse attentional distributions and the clear evidence of temporal sequence dependence:
+
+\subsection{The Illusion of Diffuse Attention}
+
+An empirical examination of the TFT self-attention distribution on Gotham IoT yielded an aggregate attention entropy of $\mathcal{H} = 2.2921\text{--}2.3003$ nats, very close to the upper bound of $\ln(10) \approx 2.3026$ nats for the uniform distribution (within $0.5\%$). The individual sequence-level entropy averages ($\mathcal{H}_{\text{mean}} = 1.6338\text{ nats}$, reported as $\mathcal{H}_{\text{orig}}$ in Table \ref{tab:empirical_attention_diagnostics}) were considerably lower under our controlled sequence-level evaluation (again consistent with the Jensen gap between the average of the sample entropies and the entropy of the average distribution). The terminal classifier query was seen to concentrate its mass on the observation onset ($\mathcal{H}_{\text{last}} = 1.3595\text{ nats}$, Section \ref{sec:results_attention_diagnostics}). In the sequence modeling literature, there have been a number of studies which have noted that attention distributions over long horizons can appear quite diffuse or even near uniform, which has led to some discussion as to whether the raw attention weights actually provide a faithful account of the model's reliance \cite{jain2019attention, serrano2019attention}. That the test-wide sequence attention entropy would be taken as evidence of redundant temporal sequence dynamics is not at all supported by our controlled permutation ablation.
+
+\subsection{Permutation Collapse Suggests Temporal Reliance}
+
+This hypothesis was tested, and contradicted, by the controlled sequence permutation ablation (Section \ref{sec:results_ablations}):
+\begin{itemize}
+    \item Shuffling the temporal sequence along the time axis resulted in a substantial \textbf{27.57 percentage point} collapse in Active-Class Macro-F1 (decreasing from $0.7150$ to $0.4393$, a $-38.6\%$ relative drop).
+    \item If the model were invariant to temporal ordering, permutation would leave Macro-F1 unaffected. While progressive kill chains experience a $-27.57\text{ pp}$ drop, stationary traffic benchmarks show markedly less sequence sensitivity: NF-ToN Macro-F1 shifts by $-4.92\text{ pp}$ and NF-BoT by $-4.04\text{ pp}$ (Table~\ref{tab:empirical_attention_diagnostics}), with binary detection metrics remaining largely stable ($\Delta\text{F1} \le 1.5\text{ pp}$).
+    \item The drop under full shuffling arises predominantly from displacing the terminal snapshot $z_L$ from which each label is defined; the prefix-permutation control (Steps 1–9 permuted, Step 10 fixed) reduces the Gotham drop to $-0.92$\,pp. The BiGRU therefore does not carry decision-relevant internal order, and the mean-pooling ablation (Section~\ref{subsec:meanpool_ablation}) shows attention weighting is not decision-critical either. What survives from the original narrative is that the terminal decision query is sharply onset-focused (64\% on Step 1); this is a diagnostic of where the model looks, not an explanation of why it decides.
+\end{itemize}
+
+\subsection{Axiomatic Feature Attribution with Integrated Gradients}
+
+To get around the problem of diffuse attention weights being unable to isolate specific input feature associations, Level 3 Integrated Gradients were applied to the input graph space:
+\begin{itemize}
+    \item Integrated Gradients exhibits high Gini attribution sparsity across attack families ($G = 0.81\text{--}0.89$; benign $G = 0.77$). As per Chapter~\ref{ch:results} (Table~\ref{tab:ig_reliance}), \texttt{out\_mean\_pkt\_size} is the dominant feature across all four Gotham attack families ($0.500\text{--}0.713$), followed by \texttt{out\_ack\_ratio} and \texttt{edge\_proto}, indicating a clear dependence on outbound packet-size and flag-ratio telemetry rather than graph topology. Although sequence attention entropy is close to maximal ($\mathcal{H} \approx 2.29\text{--}2.30$ nats) and the final step is highly concentrated ($\mathcal{H}_{\text{last}} = 1.3595$ nats; 64\% on Step 1), this sharp feature-level attribution drives the preference for Integrated Gradients over attention weights as an explanation.
+    \item The two diagnostics are complementary but of unequal evidential value. Integrated Gradients concentrates attribution on the input features, whereas the attention distribution is diffuse and, as shown in Section~\ref{sec:results_ablations}, nearly invariant to permutation. The attention panel is therefore best viewed as a consistency check on which steps the model attends to rather than as an explanation of why the decision was made.
+\end{itemize}
+
+\section{Component Contribution and Ablation Summary}
+\label{sec:discussion_component_analysis}
+
+Table \ref{tab:discussion_ablation_summary} summarizes the verified quantitative impact of each architectural innovation across the MC-STGAT-IDS pipeline.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{1.02}
+\caption{Comprehensive Component Contribution and Ablation Summary}
+\label{tab:discussion_ablation_summary}
+\begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash\bfseries}p{2.9cm} >{\raggedright\arraybackslash}p{2.2cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Architectural Component} & \textbf{Evaluation Benchmark} & \textbf{Verified Empirical Impact} \\
+\midrule
+\textbf{Full architecture (GAT + TFT + MoCo)} & Gotham IoT / NF-ToN & $+7.0\%$ Macro-F1 over BYOL ensemble (0.6444 vs. 0.6021; 0.8800 active-class), outperforming single-snapshot GraphSAGE (0.3402) and Anomal-E (0.0822) while cutting NF-ToN sequence FPR to $7.31\%$ under ensemble calibration. \emph{Because these compare full architectures and full-pipeline encoder ablations (random, supervised, and MoCo-frozen encoders) exceeded the compute budget, MoCo's specific contribution cannot be isolated from the TFT+highway integration. Snapshot probes (Table~\ref{tab:spatial_encoder_ablation}) show negligible MoCo gains over random/supervised baselines (0.9908 vs. 0.9843 ROC-AUC on Gotham), leaving sequence-level attribution in Chapter~6 as the primary open limitation.} \\
+\textbf{Temporal Sequence Modeling (TFT)} & Gotham IoT & $+10.22$ percentage point Active-Class Macro-F1 gain over snapshot-only GAT (0.7150 vs. 0.6128). \\
+\textbf{Sequence Order Chronology} & Gotham IoT & Permuting sequence order triggers $-27.57$ pp Active-Class Macro-F1 collapse (0.7150 $\to$ 0.4393), demonstrating empirical sequence order sensitivity. \\
+\textbf{Dense Spatio-Temporal Highway} & NF-BoT-IoT-v3 & Reduces volumetric FNR from $30.54\%$ to $9.82\%$ (single-seed) and $0.36\%$ (ensemble), stopping 558/560 attacks. \\
+\textbf{Enterprise False Alarm Suppression} & NF-ToN-IoT-v3 & 3-seed ensemble cuts enterprise FPR to $7.31\%$ ($-71.7\%$ false alarm reduction vs. Anomal-E $25.81\%$); single-seed achieves $12.04\%$ FPR. \\
+\textbf{Integrated Gradients Attribution} & Gotham IoT 2025 & Resolves diffuse attention puzzle; high Gini sparsity ($G = 0.81\text{--}0.89$) anchors detections to physical network observables on the Gotham IoT attribution artifact (see Table~\ref{tab:ig_reliance}). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Limitations and Boundary Conditions}
+\label{sec:discussion_limitations}
+
+Our empirical evaluation defines the operational boundaries of the MC-STGAT-IDS framework quite clearly. There are four structural constraints on its use in production security operations.
+
+\subsection{Static Attention in the Spatial Encoder}
+\label{sec:lim_static_attention}
+
+The spatial encoder uses the edge-attributed GAT formulation (PyTorch Geometric \texttt{GATConv}) rather than the query-conditioned GATv2 variant. As per Section~\ref{sec:lit_gnns}, standard GAT admits a shared monotonic ranking of neighbours across all query nodes, so the encoder cannot learn that a given host should assign a different weight to a neighbour than another host would to the same neighbour. Edge attributes are provided via an additive projection term $a_3^\top W_e E_{ij}$ (see Section~\ref{sec:lit_gnns} and Equation~\ref{eq:gat_edge} in Chapter~4), while node projections $a_1^\top h_i$ and $a_2^\top h_j$ govern the monotonic neighbour ranking; the edge term partially compensates for the lack of query-conditioned node--node interaction without eliminating it. Since the self-supervised experiments reported were conducted using the standard GAT formulation, the architecture cannot be said to benefit from the expressivity that dynamic GATv2 was designed to provide. A supervised GATv2 baseline was evaluated in Chapter~6 (Tables~\ref{tab:gotham_benchmark} and~\ref{tab:spatial_encoder_ablation}), while re-training the entire MoCo self-supervised dictionary with \texttt{GATv2Conv} layers is left for future work (Section~\ref{sec:conclusion_future_work}). Evaluating a full GATv2-pretrained contrastive encoder would be required before attributing self-supervised representation gains to dynamic attention.
+
+\subsection{Cross-Domain Generalization and Domain Prior Shift}
+
+Zero-shot cross-dataset transfer experiments demonstrated pronounced directional asymmetry:
+\begin{itemize}
+    \item Representations transfer effectively for exactly one testbed pair of the same lineage (without target-domain fine-tuning): NF-BoT $\to$ NF-ToN (both from the UNSW Canberra testbed lineage) with zero-shot performance of $\text{ROC-AUC} = 0.9117$ and Binary $F_1 = 0.9415$. Because distribution distance metrics (KS and MMD) do not reliably predict this transfer success across testbed pairs (Section~\ref{subsec:cross_dataset_transfer}), the exact mechanism enabling this single transfer remains unexplained.
+    \item In contrast, zero-shot transfer between radically different network topologies (e.g., from an emulated cyber-range IoT testbed to an enterprise core network) exhibits domain prior shift and threshold inversion ($\text{ROC} < 0.5$). Enterprise background flows appear to generate connection volume patterns similar to testbed attack bursts, plausibly inverting the uncalibrated decision boundary (offered as a hypothesis rather than a proven causal mechanism; see Section~\ref{sec:results_ablations}, particularly the cross-dataset transfer analysis in Ablation~3). Because ROC-AUC is threshold-independent, no validation-slice recalibration can change this ranking. The below-chance value reflects a sign and class-prior mismatch between source and target, and only labelled target-domain data can establish the correct decision direction prior to any deployment claim.
+\end{itemize}
+
+\subsection{Memory Complexity of the MoCo Dynamic Queue}
+
+The MoCo v2 contrastive framework maintains a memory dictionary of $K = 4,096$ negative graph embeddings. For a hidden dimension of $D = 128$ and a queue size of $K = 4,096$, the negative key dictionary consumes approximately $2.1\text{ MB}$ of GPU memory (storing $4,096 \times 128$ FP32 tensors), which incurs negligible overhead during training. However, in enterprise core networks processing upwards of $100,000$ active IP subnets per second, maintaining diverse negative samples across distinct network segments would require partitioned memory banks or shard-level negative caches to prevent stale representation bias.
+
+\subsection{Operating Threshold Sensitivity}
+
+Classification performance is fundamentally linked to the choice of decision threshold. In a perimeter defense context where the overriding objective is to prevent breaches, the 3-seed ensemble deployed at its high-sensitivity containment threshold ($\tau = 0.100$) has an empirically measured false negative rate of $0.36\%$ (Clopper-Pearson 95\% CI: $[0.04\%, 1.28\%]$) on volumetric floods, intercepting 558 of the 560 attacks at the expense of an elevated $50.20\%$ false alarm rate. The validation F1-optimal threshold ($\tau = 0.7561$) provides a more balanced solution with $\text{FNR} = 1.25\%$ and $\text{FPR} = 26.32\%$. As the operating point is reduced toward $\tau \to 0$, recall increases monotonically toward the theoretical maximum at the cost of proportionally more false alarms. In the other direction, in an enterprise environment where the primary constraint is analyst alert fatigue, the validation-selected balanced operating threshold ($\tau = 0.4804$) achieves a manageable $7.31\%$ FPR ($12.04\%$ single-seed). Moving the operating threshold upward from this point monotonically suppresses the FPR at the expense of recall.
+
+\subsection{Threats to Validity}
+\label{sec:threats_validity}
+
+Eight limitations bound the strength of the conclusions reached in this chapter and in Chapter~\ref{ch:results}.
+
+\begin{enumerate}\setlength{\itemsep}{1.5pt}\setlength{\parskip}{0pt}\setlength{\topsep}{2pt}
+    \item \textbf{Configuration and seed variance.} Headline numbers report both single-seed configurations (seed 42 for Gotham frozen encoder) and three-seed ensembles (seeds $\{1337, 2024, 7\}$). Dispersion across the three independent member seeds prior to ensemble averaging is: Gotham ROC-AUC $0.9997 \pm 0.0001$ and Macro-F1 $0.6097 \pm 0.0828$; NF-ToN ROC-AUC $0.9870 \pm 0.0011$ and Macro-F1 $0.7954 \pm 0.0384$; NF-BoT ROC-AUC $0.7930 \pm 0.0320$ and Macro-F1 $0.5446 \pm 0.0324$ (mean $\pm$ SD across seeds; these dispersion statistics were measured on the vanilla TFT ensemble without the Dense Highway, because seed-level member dispersion was not persisted for the highway configuration; see the \textsuperscript{\textdagger} footnote of Table~\ref{tab:nfbot_benchmark}). With only three seeds ($df = 2$), sample standard deviation estimates carry high sampling variance; cross-model performance differences smaller than the benchmark-specific standard deviation ($0.0828$ on Gotham, $0.0384$ on NF-ToN, $0.0324$ on NF-BoT) cannot be statistically separated from run-to-run variation.
+    \item \textbf{Overlapping test units and serial autocorrelation.} Each static snapshot aggregates 10 seconds of flow telemetry; a sequence of $L=10$ snapshots sampled with a 1-second sliding stride spans $10\text{ s} + (10 - 1) \times 1\text{ s} = 19$ wall-clock seconds. Because adjacent sequences share nine of ten snapshots ($90\%$ temporal overlap), substantial serial autocorrelation is present, reducing the effective independent degrees of freedom substantially below nominal sequence counts ($N = 424, 3{,}982, 807$). Binomial per-window confidence intervals assume independent Bernoulli trials, are anti-conservative under serial autocorrelation, and are reported strictly as descriptive observational metrics rather than formal inferential bounds; to rigorously bound this autocorrelation, Section~\ref{subsec:mbb_methodology} provides Moving Block Bootstrap (MBB) empirical 95\% confidence intervals across all benchmarks. The Dense Highway ensemble MBB was not run; the vanilla TFT MBB is a proxy for autocorrelation variance only. At split boundaries, the 60-second purge buffer exceeds the 19-second sequence span by more than a factor of three ($19\text{ s} \ll 60\text{ s}$), mathematically preventing any sequence from bridging split boundaries, though serial correlation within each partition persists.
+    \item \textbf{Small test partitions and clustered error episodes.} The Gotham test split contains 119 attack sequences and the NF-ToN split only 465 benign sequences. Under nominal sequence counts, a single misclassified sequence shifts the empirical FNR by $\approx 0.84$ percentage points and the NF-ToN FPR by $1/465 \approx 0.22$ percentage points. However, because multiple overlapping windows belong to the same underlying attack episode ($N_{\text{episodes}} \approx 14$), miss-attributions correlate across adjacent windows, meaning episode-level sensitivity is substantially coarser than window-level point estimates suggest.
+    \item \textbf{Threshold, hyperparameter, and pretraining tuning parity.} All models are evaluated on identical test sequence units ($424, 3{,}982$, and $807$) re-scored directly from their trained checkpoints. An asymmetry remains in operational calibration: baseline architectures are scored at canonical default thresholds ($\tau = 0.5$) and published hyperparameter defaults, whereas MC-STGAT applies a validation operating-point search (Table~\ref{tab:threshold_provenance}) to suppress enterprise false alarm rates. While threshold calibration is conducted strictly on validation splits without test-set exposure, baselines were not afforded an equivalent threshold search; therefore, reported FPR reductions reflect operating-point calibration rather than superior ranking discrimination (as evidenced by near-identical ROC-AUC values across models on NF-ToN). Similarly, internal gate-activation statistics within the Dense Highway GRN mixer were not logged during training runs, precluding empirical measurement of whether flood and benign sequences saturate distinct highway gates. In addition, MC-STGAT underwent a validation Macro-F1 grid search over dropout rates $p \in \{0.1, 0.2, 0.3, 0.5\}$ selecting $p=0.3$ on Gotham IoT, whereas baseline models were evaluated under canonical fixed hyperparameters without tuning. Conversely, for MoCo contrastive pretraining, queue size ($K=4{,}096$) and temperature ($\tau=0.07$) follow canonical MoCo v2 defaults, while graph augmentation perturbation rates ($p_{\text{edge}}=0.05, p_{\text{feat}}=0.25, p_{\text{edge\_feat}}=0.05, p_{\text{node}}=0.05, s=0.85$) were calibrated via validation alignment and uniformity diagnostics rather than an unconstrained multi-dimensional hyperparameter sweep due to pretraining compute constraints. Full-sequence permutation and inference-time prefix-permutation controls are reported; the corresponding train-on-prefix-permuted retraining run that would isolate trajectory order from terminal-snapshot alignment was not executed and remains an acknowledged limitation.
+    \item \textbf{Benchmarked temporal and tabular baselines.} To evaluate whether performance gains stem from spatio-temporal integration or standard tabular learning, tree ensembles (Random Forest, XGBoost), an independent spatio-temporal model without self-supervised pretraining (Supervised GATv2 + 2-Layer GRU), and a recurrent ablation (Frozen MoCo + 2-Layer GRU without Highway/VSN) were benchmarked on identical test sequence units ($N = 424$, $3{,}982$, $807$; Table~\ref{tab:extended_baselines_benchmark}). As documented in Section~\ref{sec:results_tabular_temporal_baselines}, tabular models achieve high multi-class attribution on stationary NetFlow features (NF-ToN Macro-F1 $0.8853\text{--}0.8961$), but produce elevated false alarm rates ($14.84\%\text{--}18.71\%$ versus $7.31\%$ for the MC-STGAT-IDS ensemble and $12.04\%$ single seed) and miss substantial traffic under volumetric flooding ($\text{FNR} > 43\%$ on NF-BoT). The Supervised GATv2 + GRU baseline shows that adding recurrence to a supervised GNN improves binary kill-chain separation on Gotham IoT ($\text{Binary F1} = 0.9915$), but incurs severe miss rates during floods ($\text{FNR} = 79.82\%$ on NF-BoT) and lower multi-class attribution (Macro-F1 $0.4729$ versus $0.6444$ for MC-STGAT-IDS ensemble, $0.8800$ active-class; single-seed $0.6754$). These ablations isolate the respective architectural roles: pre-training provides linearly separable spatial embeddings, recurrence captures chronological sequence order, and highway conduits preserve sensitivity during high-throughput flood bursts. Dynamic graph baselines were also limited in evaluation: continuous-time temporal graph networks such as TGN~\cite{rossi2020temporal}, and discrete-snapshot self-attention backbones such as DySAT~\cite{sankar2020dysat}. The discrete-snapshot spatio-temporal baseline (Supervised GATv2 + 2-Layer GRU) provides a recurrent in-family comparison, but neither continuous-time temporal graph networks nor discrete-snapshot self-attention backbones were evaluated; both remain acknowledged boundary conditions on claims of sequence optimality.
+    \item \textbf{Static attention, testbed fidelity, and operational generalizability.} As detailed in Section~\ref{sec:lim_static_attention}, the GAT encoder computes attention weights using static projections inside the LeakyReLU activation rather than fully dynamic GATv2 key-query projections. In addition, all three benchmarks represent cyber-range and testbed environments (Gotham IoT, UNSW Canberra BoT-IoT, ToN-IoT) operating under stationary IP topologies. Live enterprise networks exhibit continuous DHCP churn, asymmetric routing, high encrypted payload ratios, and non-stationary baseline drift that require online model adaptation and streaming verification beyond static testbed boundaries. Runtime and latency have only been evaluated as single-window inference (12.4~ms per window on the NVIDIA RTX 3070, Section~\ref{sec:training_protocol}); end-to-end streaming throughput, multi-window batching latency, and online model adaptation under live network drift were not evaluated in this work.
+    \item \textbf{Class imbalance and multiple comparisons.} Across Gotham (28.1\% attack), NF-ToN (88.3\% attack), and NF-BoT (69.4\% attack), severe base-rate disparities exist between benchmark regimes. No family-wise error rate correction (such as Holm--Bonferroni) is applied across the multiple datasets and metrics evaluated, and reported rankings should be interpreted as empirical benchmark characterizations rather than generalized optimality claims.
+    \item \textbf{Integrated Gradients reference baseline sensitivity.} In Stage~5 post-hoc feature attribution, the Integrated Gradients baseline $x' = \mathbf{0}$ in z-score normalized space corresponds to the empirical training mean (representing expected background network behavior rather than an unnormalized zero-traffic state, which maps to $-\boldsymbol{\mu}/\boldsymbol{\sigma}$). Sensitivity of attribution rankings and Gini sparsity coefficients to alternative reference states (such as a class-conditional benign-only centroid or an unnormalized empty graph mapped into z-score space) was not systematically ablated in this study.
+\end{enumerate}
+
+\subsection{Operational SOC Deployment Matrix}
+
+In order to capture these real-world boundary conditions for deployment engineers and SOC architects, Table~\ref{tab:soc_operational_deployment_matrix} details the operational constraints, their underlying technical mechanisms, their operational risk levels, and recommended production mitigations.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{1.02}
+\setlength{\tabcolsep}{3.5pt}
+\caption{Operational SOC Deployment Trade-Offs and Failure-Mode Mitigations}
+\label{tab:soc_operational_deployment_matrix}
+
+\begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash\bfseries}p{2.6cm} >{\raggedright\arraybackslash}p{3.5cm} >{\centering\arraybackslash}p{2.0cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Operational Constraint} & \textbf{Technical Root Cause} & \textbf{SOC Risk} & \textbf{Production Mitigation \& Guardrail Strategy} \\
+\midrule
+\textbf{Cross-Domain Shift} 
+& Flow volume scale inverts uncalibrated decision boundaries ($\text{ROC} < 0.5$). 
+& \textbf{High} 
+& Target-domain calibration required before deploying cross-domain representations; avoid unvalidated zero-shot transfer across disparate topologies. \\
+\midrule
+\textbf{Volumetric Flood Saturation} 
+& High-rate DDoS floods cause node degree explosion ($|E| \gg 10^5$). 
+& \textbf{Medium} 
+& Dynamic neighborhood degree capping (top-$k=256$ active flows per node) and adaptive sliding-window stride downsampling. \\
+\midrule
+\textbf{Negative Queue Staleness} 
+& Fast-evolving subnet topologies make negative dictionary embeddings obsolete. 
+& \textbf{Medium} 
+& Subnet-partitioned FIFO ring buffers and periodic exponential moving average (EMA) momentum encoder refreshment. \\
+\midrule
+\textbf{Dynamic Topology \& Ephemeral IPs} 
+& DHCP reallocation and container churn introduce previously unseen IP identifiers. 
+& \textbf{Low} 
+& Inductive GAT message passing conditioned on continuous NetFlow attributes, avoiding reliance on static host identity embeddings. \\
+\midrule
+\textbf{Decision Threshold Drift} 
+& Day/night enterprise traffic shifts empirical false positive trade-offs. 
+& \textbf{High} 
+& Dual-threshold operational hysteresis: analyst triage at $\tau_{\text{triage}} = 0.35$ and automated containment at $\tau_{\text{contain}} \ge 0.75$. \\
+\bottomrule
+\end{tabularx}
+\vspace{0.3em}
+\parbox{\textwidth}{\footnotesize\textit{Note:} The mitigations listed in the final column are recommendations derived from the failure modes observed in this work; none of them (degree capping, dual-threshold hysteresis, subnet-partitioned queues) was implemented or evaluated here.}
+\end{table}

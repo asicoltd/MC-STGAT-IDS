@@ -1,0 +1,427 @@
+% =============================================================
+% Chapter 3: Dataset Overview and Exploratory Analysis
+% =============================================================
+\chapter{Dataset Overview and Exploratory Analysis}
+
+To evaluate the performance of a network intrusion detection system across different operational regimes, we need benchmark datasets that have very different levels of topological flux and traffic dynamics. We evaluate MC-STGAT-IDS on three benchmarks: Gotham IoT 2025, NF-ToN-IoT-v3 and NF-BoT-IoT-v3, using a strict chronological data split.
+
+\section{Dataset Selection Rationale}
+
+To guarantee empirical validity and to avoid the well-known flow generation artifacts and lack of standardized NetFlow features in the older benchmarks such as KDD99 and raw CIC-IDS2017 \cite{ring2019comparative, sharafaldin2018cicids, sarhan2022standard}, this thesis evaluates MC-STGAT-IDS on three complementary benchmarks selected for their protocol recency and orthogonal operational dynamics. Gotham IoT 2025 is a multi-subnet cyber-range testbed that captures multi-stage botnet kill chains across modern IoT protocols (MQTT, CoAP). NF-ToN-IoT-v3 is a large-scale enterprise campus traffic dataset captured in a mixed IoT and industrial environment to assess false alarm suppression under extreme class imbalance. NF-BoT-IoT-v3 is a high-rate volumetric DDoS flood dataset to stress test the temporal attention mechanism under instantaneous traffic saturation.
+
+\section{Gotham IoT Dataset 2025}
+
+The Gotham IoT Dataset 2025 is a cyber-range-generated dataset intended to emulate real-world IoT botnet activity \cite{belarbi2025gotham}. It was developed as part of a collaboration between Cardiff University and Toshiba using a multi-subnet IoT cyber-range.
+
+\begin{table}[htbp]
+\centering
+\caption{Gotham IoT Dataset Specifications}
+\label{tab:gotham_specs}
+\begin{tabularx}{0.95\textwidth}{@{} >{\bfseries}p{3.4cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Parameter} & \textbf{Value} \\
+\midrule
+Environment & Cyber-Range Multi-Subnet IoT \\
+Developer & Cardiff University \& Toshiba \\
+Total Temporal Sequences ($L=10$) & 3,369 \\
+Train / Validation / Test Sequences & 2,526 / 419 / 424 \\
+Test Benign / Attack Sequences & 305 / 119 \\
+Test Attack Ratio & 28.1\% \\
+Attack Classes & CoAP Amplification, Merlin C\&C, Mirai Botnet, TCP Port Scan, Telnet Brute Force, UDP Port Scan \\
+Protocol Stack & MQTT, CoAP, RTSP (HTTP, DNS in flow records) \\
+Node Features & 7 \\
+Edge Features & 10 \\
+Graph Structural Metrics & 28 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The Gotham dataset models a progressive multi-stage kill chain across six attack families: port reconnaissance (TCP Port Scan, UDP Port Scan), credential access (Telnet Brute Force), C2 beaconing (Merlin C2), multi-vector botnet infiltration and flooding (Mirai Botnet), and reflective DoS (CoAP Amplification). The multi-subnet topology and heterogeneous protocol stack (MQTT, CoAP, RTSP) provide a very realistic depiction of IoT communication. Under the strict chronological test partition, five of the attack families are present in the snapshot-level representation as shown in Table \ref{tab:granular_multiclass_attribution}. For the sequence-level evaluation (L=10), CoAP Amplification has zero test sequences (N=0) as its two isolated test snapshots cannot be used to form a sequence of length 10 and it has no training instances at all. Similarly, UDP Port Scan has zero test sequences (N=0) as its 23 isolated scan snapshots do not form any contiguous 10-step runs. Both of these classes are excluded from the supervised sequence probe evaluation (as formally stated in Chapter \ref{ch:results}). The six attack families together with the benign background traffic form the seven-class label space as shown in the multi-class confusion matrix in Figure \ref{fig:multiclass_confusion_matrices}(a). CoAP Amplification is not a class that the classifier can output as a prediction given that it has no training or validation instances, and so its test snapshots are only included as a true label row for diagnostic purposes.
+
+\subsection{Independent Attack Episodes and Statistical Confidence}
+\label{sec:gotham_episodes}
+
+The test set composition (305 benign, 119 attack) provides an environment in which attack traffic is the minority ($28.1\%$). This contrasts with NF-ToN-IoT-v3 (attack-dominated at $88.3\%$) and NF-BoT-IoT-v3 ($69.4\%$), where Gotham IoT provides a benchmark with benign background telemetry as the majority ($71.9\%$). All three of the benchmark distributions have attack prevalences that are considerably higher than the operational SOC base rates (which are typically $< 1\%$ \cite{sommer2010outside, vielberth2020security}); the attack prevalences in the datasets are therefore a result of deliberate testbed enrichment for the purpose of evaluating intrusion detection systems rather than reflecting actual operational field incidence. On the held-out test partition, the proposed MC-STGAT-IDS model has zero false negatives (119 of 119 attack sequences intercepted, $\text{FNR} = 0.00\%$). With a 1\,s stride, we have 90\% temporal window overlap between sequences, so 9 out of 10 snapshots are shared, and the sequences are temporally autocorrelated. The nominal sequence-level Rule of Three interval $[0.00\%, 2.52\%]$ is therefore overly optimistic. When evaluated at the level of independent attack episodes ($N_{\text{episodes}} \approx 14$ in Gotham) where all 14 episodes are successfully intercepted with zero misses, the Rule of Three gives an exact episode-level upper bound of $3/14 \approx 21.43\%$ (95\% CI: $[0.00\%, 21.43\%]$). Section~\ref{sec:statistical_confidence} and Section~\ref{sec:threats_validity} explore the distinction between the nominal sequence-level and the independent episode-level bounds.
+
+\section{NF-ToN-IoT-v3 Dataset}
+
+The NF-ToN-IoT-v3 dataset is derived from the UNSW Canberra Australian Centre for Cyber Security (ACCS) Testbed and consists of enterprise-level NetFlow v3 traffic from IoT devices within an enterprise server environment \cite{alsaedi2020ton}.
+
+\begin{table}[htbp]
+\centering
+\caption{NF-ToN-IoT-v3 Dataset Specifications}
+\label{tab:nfton_specs}
+\begin{tabularx}{0.95\textwidth}{@{} >{\bfseries}p{3.4cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Parameter} & \textbf{Value} \\
+\midrule
+Environment & Enterprise Server NetFlow v3 \\
+Source & UNSW Canberra \\
+Total Temporal Sequences ($L=10$) & 29,495 \\
+Train / Validation / Test Sequences & 21,625 / 3,888 / 3,982 \\
+Test Benign / Attack Sequences & 465 / 3,517 \\
+Test Attack Ratio & 88.3\% \\
+Attack Classes & Backdoor, DDoS, DoS, Injection, MITM, Password, Ransomware, Scanning, XSS \\
+Node Features & 7 \\
+Edge Features & 10 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The NF-ToN-IoT-v3 dataset is enterprise core traffic with nine attack types. The test set is extremely imbalanced in terms of attacks (88.3\% of the test set is attack traffic), which again is a property of the way the testbed capture was put together rather than of actual production traffic, where the benign traffic is by far the majority. The FPRs we are estimating here are therefore based on just 465 benign sequences (one false positive is worth 0.22 pp) and precision at a realistic base rate would be considerably lower than the balanced figure suggests. The confidence intervals for these operational FPR estimates (e.g., the exact Clopper-Pearson 95\% CI $[5.14\%, 10.05\%]$ computed over the 34 false alarms across the 465 benign test sequences at $\tau = 0.4804$) are formally derived from the test results in Section~\ref{sec:results_nfton}. This makes it a highly relevant dataset for evaluating false positive rate suppression, as minimizing false alarms is a primary objective for SOC operators.
+
+\section{NF-BoT-IoT-v3 Dataset}
+
+The NF-BoT-IoT-v3 dataset is volumetric IoT botnet traffic in NetFlow v3 format, with a focus on high volume flood attacks \cite{koroniotis2019towards}.
+
+\begin{table}[htbp]
+\centering
+\caption{NF-BoT-IoT-v3 Dataset Specifications}
+\label{tab:nfbot_specs}
+\begin{tabularx}{0.95\textwidth}{@{} >{\bfseries}p{3.4cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Parameter} & \textbf{Value} \\
+\midrule
+Environment & Volumetric IoT NetFlow v3 \\
+Source & UNSW Canberra BoT-IoT testbed \cite{koroniotis2019towards}; NetFlow-v3 schema \cite{luay2025time} \\
+Total Temporal Sequences ($L=10$) & 6,232 \\
+Train / Validation / Test Sequences & 4,625 / 800 / 807 \\
+Raw NetFlow Attack Imbalance & $\approx 99.8\%$ Attack (Testbed Capture Artifact) \\
+Test Benign / Attack Sequences & 247 / 560 \\
+Test Sequence Attack Ratio & 69.4\% (560 Attack / 247 Benign) \\
+Attack Classes & DoS, DDoS, Reconnaissance, Data Theft \\
+Node Features & 7 \\
+Edge Features & 10 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The NF-BoT-IoT-v3 dataset is characterized by its focus on volumetric flood attacks (DoS, DDoS) that manifest as instantaneous traffic surges distinct from prolonged multi-phase attack sequences. At the raw NetFlow record level, NF-BoT-IoT-v3 contains approximately $99.8\%$ attack traffic, an extreme testbed generation artifact of the BoT-IoT capture environment \cite{koroniotis2019towards}. Under chronological partitioning, the final 15\% temporal split exhibits an intermediate attack proportion of 66.2\% at the snapshot level (730 of 1,103 snapshots; Table~\ref{tab:split_class_distributions}); subsequent 10-step sliding sequence aggregation ($L=10$) yields a held-out test partition of 560 attack sequences ($69.4\%$) and 247 benign sequences ($30.6\%$, totaling $N = 807$ sequences). This dataset provides an empirical testbed to evaluate the hypothesis, formally investigated in Chapter~\ref{ch:results}, that instantaneous volumetric flood attacks can be resolved from individual snapshots and that adding temporal context risks inducing low-pass filtering of transient burst signals unless explicit multi-scale bypass mechanisms are introduced.
+
+\section{Cross-Dataset Operational Triad Synthesis}
+\label{sec:cross_dataset_triad}
+
+In order to evaluate MC-STGAT-IDS under a wide variety of operational scenarios, we selected the three benchmark datasets to represent contrasting topological scales, protocol distributions, and threat failure modes. Table~\ref{tab:cross_dataset_triad} provides a side-by-side comparison of the experimental triad, specifying the architectural challenge each dataset presents to graph-temporal intrusion detection.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{1.02}
+\setlength{\tabcolsep}{3.5pt}
+\caption{Cross-Dataset Operational Triad Comparison}
+\label{tab:cross_dataset_triad}
+
+\begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash\bfseries}p{3.1cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X @{}}
+\toprule
+Operational Dimension & Gotham IoT 2025 & NF-ToN-IoT-v3 & NF-BoT-IoT-v3 \\
+\midrule
+Operational Regime & Cyber-Range Multi-Subnet IoT & Enterprise Server Core NetFlow & Volumetric IoT NetFlow Flood \\
+Testbed / Source & Cardiff Univ. \& Toshiba Cyber-Range & UNSW Canberra ACCS Testbed & UNSW Canberra IoT Testbed \\
+Host Scale ($|V|$) & 78 active devices across 9 subnets & 139 active core \& IoT hosts & 25 concentrated host nodes \\
+Ingested Telemetry & Multi-protocol flow records & Standardized NetFlow-v3 (43 features) & Standardized NetFlow-v3 (43 features) \\
+Total Sequences ($L=10$) & 3,369 sequences & 29,495 sequences & 6,232 sequences \\
+Split (Train / Val / Test) & 2,526 / 419 / 424 & 21,625 / 3,888 / 3,982 & 4,625 / 800 / 807 \\
+Test Composition & 305 Benign / 119 Attack (28.1\%) & 465 Benign / 3,517 Attack (88.3\%) & 247 Benign / 560 Attack (69.4\%) \\
+Class Imbalance & Moderate ($\approx 2.6:1$ Benign:Attack) & Severe Benign Scarcity ($1:7.6$) & Volumetric Attack Dominated ($1:2.3$) \\
+Evaluated Protocols & MQTT, CoAP, RTSP, HTTP, DNS & HTTP, HTTPS, FTP, SSH, DNS & TCP, UDP, ICMP, DNS \\
+Primary Threat Nature & Multi-stage kill chains (Recon $\to$ Exploit $\to$ C\&C $\to$ Botnet) & Heterogeneous enterprise threats (Injection, Backdoor, Ransomware) & High-rate volumetric DoS/DDoS flooding saturation \\
+Evaluation Stress & Sequence continuity and progressive kill chain detection & False alarm suppression under high-alert throughput & Instantaneous flood detection without low-pass dilution \\
+Core Architectural Enabler & BiGRU Sequence Modeling \& Inter-Window Velocity & MoCo v2 SSL Pretraining \& Threshold Calibration & Dense Spatio-Temporal Highway Bypass \\
+\bottomrule
+\end{tabularx}
+\par\vspace{0.8ex}{\footnotesize\raggedright\textit{Note:} Host scales ($|V|$) quantify the unique IP endpoint vertices instantiated within the snapshot communication graphs across the evaluation splits.\par}
+\end{table}
+
+\section{Temporal Split Protocol}
+\label{sec:temporal_split_protocol}
+
+All datasets are partitioned using a strict temporal split protocol to prevent data leakage:
+
+\begin{itemize}
+    \item \textbf{Sliding Window Segmentation and 90\% Overlap:} Window size $T_{\text{win}} = 10$ seconds of continuous raw network traffic, stride $S = 1$ second, and sequence length $L = 10$ temporal steps per sequence graph. With a 10-second window advanced by 1-second increments, consecutive sequence inputs share 9 of 10 observation snapshots (90\% temporal overlap). This high sampling density captures rapid transient state changes, but induces temporal autocorrelation across adjacent sequence trials; the effective number of independent attack episodes ($N_{\text{episodes}} \approx 14$ in Gotham) is therefore smaller than the nominal sequence count ($N=119$), as addressed in Section~\ref{sec:threats_validity}.
+    \item \textbf{Blocked Temporal Partitioning:} Traffic is partitioned into 3,600-second (1-hour) non-overlapping time blocks $B_1, B_2, \dots, B_K$ using a contiguous chronological 70/15/15 cut: the earliest 70\% of continuous temporal blocks ($\{B_k\}_{k=1}^{\lfloor 0.70 K \rfloor}$) are assigned to training, followed by the next 15\% ($\{B_k\}_{k=\lfloor 0.70 K \rfloor + 1}^{\lfloor 0.85 K \rfloor}$) to validation, and the final 15\% ($\{B_k\}_{k=\lfloor 0.85 K \rfloor + 1}^{K}$) strictly to testing. Chronological ordering is strictly preserved: training blocks always precede validation blocks, which always precede test blocks in time. While this contiguous protocol strictly reflects real-world operational deployment and eliminates temporal lookahead, it inherently exposes models to temporal distribution shift and potential class absence when specific attack families are executed only in late operational phases (for instance, CoAP Amplification appears solely within Gotham's test block with zero training or validation instances).
+    \item \textbf{Purge Embargo (Leakage Prevention):} A 60-second purge embargo buffer is enforced between train, validation, and test splits to strictly prevent boundary sequence leakage across split transitions. No random shuffling or temporal lookahead is permitted at any stage of the pipeline.
+\end{itemize}
+
+Table \ref{tab:split_class_distributions} shows the resulting snapshot class counts across the train, validation and test partitions under the contiguous 70/15/15 chronological block partition.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{0.96}
+\caption{Chronological Block Partition Class Distribution}
+\label{tab:split_class_distributions}
+\begin{tabularx}{\textwidth}{@{} l >{\raggedright\arraybackslash}X c c c c @{}}
+\toprule
+\textbf{Dataset} & \textbf{Threat Family / Category} & \textbf{Train (70\%)} & \textbf{Val (15\%)} & \textbf{Test (15\%)} & \textbf{Total Snapshots} \\
+\midrule
+\multirow{7}{*}{\textbf{Gotham IoT}} 
+& Benign Background & 1,894 & 339 & 404 & 2,637 \\
+& Mirai Botnet & 298 & 82 & 75 & 455 \\
+& Merlin C\&C & 273 & 65 & 66 & 404 \\
+& UDP Port Scan & 141 & 30 & 23 & 194 \\
+& TCP Port Scan & 53 & 30 & 9 & 92 \\
+& Telnet Brute Force & 21 & 22 & 12 & 55 \\
+& CoAP Amplification & 0 & 0 & 2 & 2 \\
+\cmidrule(l){2-6}
+& \textbf{Total Snapshots} & \textbf{2,680} & \textbf{568} & \textbf{591} & \textbf{3,839} \\
+\midrule
+\multirow{5}{*}{\textbf{NF-BoT-IoT-v3}} 
+& Reconnaissance & 3,827 & 565 & 630 & 5,022 \\
+& Benign Normal Telemetry & 562 & 364 & 373 & 1,299 \\
+& Denial of Service (DoS) & 283 & 61 & 42 & 386 \\
+& Distributed DoS (DDoS) & 260 & 57 & 39 & 356 \\
+& Data Theft Exfiltration & 81 & 16 & 19 & 116 \\
+\cmidrule(l){2-6}
+& \textbf{Total Snapshots} & \textbf{5,013} & \textbf{1,063} & \textbf{1,103} & \textbf{7,179} \\
+\midrule
+\multirow{10}{*}{\textbf{NF-ToN-IoT-v3}} 
+& Backdoor & 6,272 & 1,350 & 1,410 & 9,032 \\
+& Benign Normal Telemetry & 2,443 & 670 & 617 & 3,730 \\
+& Distributed DoS (DDoS) & 3,024 & 642 & 664 & 4,330 \\
+& Denial of Service (DoS) & 2,106 & 448 & 459 & 3,013 \\
+& Password Brute Force & 3,399 & 730 & 745 & 4,874 \\
+& Network Scanning & 2,066 & 330 & 391 & 2,787 \\
+& Cross-Site Scripting (XSS) & 1,886 & 403 & 411 & 2,700 \\
+& Web Code Injection & 867 & 155 & 181 & 1,203 \\
+& Man-in-the-Middle (MITM) & 318 & 65 & 32 & 415 \\
+& Ransomware & 262 & 29 & 27 & 318 \\
+\cmidrule(l){2-6}
+& \textbf{Total Snapshots} & \textbf{22,643} & \textbf{4,822} & \textbf{4,937} & \textbf{32,402} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The temporal split approach ensures that the performance figures are indicative of the true detection capability on future traffic that has not been seen before (i.e., not just the ability to memorize patterns from the past). Table \ref{tab:split_class_distributions} shows the resulting snapshot class counts across the train, validation and test partitions for the contiguous 70/15/15 chronological block partition. Figure \ref{fig:window_sampling_stability} looks at temporal sampling continuity with the empirical inter-arrival window gaps and the lengths of uninterrupted consecutive sequence runs.
+
+\subsection{Disambiguation of Snapshot Graphs and Temporal Sequences}
+\label{subsec:snapshot_vs_sequence}
+
+In order to guarantee full experimental clarity across all data representations, we make the explicit formal distinction between snapshot-level and sequence-level evaluation units:
+\begin{itemize}
+    \item A \textbf{snapshot graph} $G_t$ is created from a single 10\,s traffic window. Table~\ref{tab:split_class_distributions} and Figures~\ref{fig:attack_class_distributions} and~\ref{fig:attack_timelines} give the single-window snapshot counts across the chronological blocks (Gotham IoT: 2,680 train, 568 val, 591 test; NF-ToN-IoT-v3: 22,643 train, 4,822 val, 4,937 test; NF-BoT-IoT-v3: 5,013 train, 1,063 val, 1,103 test).
+    \item A \textbf{temporal sequence} is $\mathcal{S}_t = (G_{t-L+1}, \dots, G_t)$ of length $L=10$. Tables~\ref{tab:gotham_specs}--\ref{tab:cross_dataset_triad} give the temporal sequence counts. Table~\ref{tab:split_class_distributions} and Figure~\ref{fig:attack_timelines} give the single-window snapshot counts.
+\end{itemize}
+
+Traffic is broken down into 10s windows with a 1s stride to produce the single window snapshot graphs (L=1). These are then split chronologically with a 60s purge embargo. The sliding window sequence (L=10, S=1) is used to generate the evaluation sequence graphs as reported in Tables \ref{tab:gotham_specs} to \ref{tab:cross_dataset_triad}. As temporal sequences require L=10 consecutive, unbroken observation windows and are not capable of bridging over split boundaries or unobserved inter-arrival gaps, the total sequence count $N_{\text{seq}}$ across the contiguous snapshot runs r is given by:
+\begin{equation}
+N_{\text{seq}} = \sum_{r} \max\left(0, R_r - L + 1\right)
+\label{eq:sequence_count_formula}
+\end{equation}
+after applying the 60-second purge embargo between chronological splits, where $R_r$ is the length of each contiguous snapshot run. This is why the snapshot totals in the exploratory timelines and the coverage plots are greater than the sequence totals that were evaluated by MC-STGAT-IDS and the baseline detectors.
+
+\begin{figure}[t!]
+\centering
+\begin{subfigure}[b]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/redesigned/fig3_2a_window_gaps.png}
+    \caption{Window Inter-Arrival Gaps}
+    \label{subfig:window_gaps}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/redesigned/fig3_2b_consecutive_runs.png}
+    \caption{Consecutive Run Lengths}
+    \label{subfig:consecutive_runs}
+\end{subfigure}
+\caption{Temporal Sliding Window Continuity Diagnostics}
+\label{fig:window_sampling_stability}
+\end{figure}
+
+\section{Feature Engineering}
+
+\subsection{Node Features}
+
+Each network node (host/device) is characterized by 7 outbound-direction telemetry features, identical across the three benchmarks:
+\begin{enumerate}
+    \item \texttt{out\_pkts}: outbound packet count
+    \item \texttt{out\_bytes}: outbound byte volume
+    \item \texttt{out\_mean\_pkt\_size}: mean outbound packet size
+    \item \texttt{out\_syn\_ratio}: fraction of outbound packets with SYN
+    \item \texttt{out\_ack\_ratio}: fraction of outbound packets with ACK
+    \item \texttt{out\_rst\_ratio}: fraction of outbound packets with RST
+    \item \texttt{out\_fin\_ratio}: fraction of outbound packets with FIN
+\end{enumerate}
+
+\subsection{Edge Features}
+
+Directed edges between nodes are characterized by 10 features:
+\begin{enumerate}
+    \item \texttt{n\_pkts}: packet count
+    \item \texttt{n\_bytes}: byte volume
+    \item \texttt{dur}: connection duration
+    \item \texttt{pkt\_size\_mean}: mean packet size
+    \item \texttt{flag\_syn}: SYN flag present
+    \item \texttt{flag\_ack}: ACK flag present
+    \item \texttt{flag\_fin}: FIN flag present
+    \item \texttt{flag\_rst}: RST flag present
+    \item \texttt{flag\_psh}: PSH flag present
+    \item \texttt{proto}: protocol identifier (encoded)
+\end{enumerate}
+
+\subsection{Graph Structural Metrics}
+
+Per-snapshot graph structural features include 28 metrics (categorized by structural family in Table~\ref{tab:structural_metrics_families} of Chapter~\ref{chap:methodology}) capturing:
+\begin{itemize}
+    \item Degree distributions (indegree, outdegree statistics)
+    \item Clustering coefficients (global and local)
+    \item Spectral properties (eigenvalue ratios)
+    \item Topological centrality measures
+    \item Community structure metrics
+\end{itemize}
+
+Figure \ref{fig:graph_topological_distributions} shows the empirical distribution of the key graph topological metrics across the snapshots: the number of active host nodes $|\mathcal{V}_t|$, the number of directed communication edges $|\mathcal{E}_t|$ and the number of connected components. Figure \ref{fig:feature_correlation_matrices} also shows the pairwise Spearman rank correlation heatmaps across the NetFlow features for each benchmark, illustrating the structural collinearity between connection duration, byte count and protocol flags.
+
+\begin{figure}[t!]
+\centering
+\begin{subfigure}[b]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/redesigned/fig3_3a_nodes_per_graph.png}
+    \caption{Nodes $|\mathcal{V}_t|$ per Graph}
+    \label{subfig:nodes_per_graph}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/redesigned/fig3_3b_edges_per_graph.png}
+    \caption{Edges $|\mathcal{E}_t|$ per Graph}
+    \label{subfig:edges_per_graph}
+\end{subfigure}
+\vspace{0.25cm}
+\begin{subfigure}[b]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/redesigned/fig3_3c_components_per_graph.png}
+    \caption{Connected Components}
+    \label{subfig:components_per_graph}
+\end{subfigure}
+\caption{Dynamic Graph Topological Distributions}
+\label{fig:graph_topological_distributions}
+\end{figure}
+
+\begin{figure}[t!]
+\centering
+\begin{subfigure}[b]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/redesigned/fig3_4a_corr_gotham.png}
+    \caption{Gotham IoT 2025}
+    \label{subfig:corr_gotham}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/redesigned/fig3_4b_corr_nf_bot.png}
+    \caption{NF-BoT-IoT-v3}
+    \label{subfig:corr_nf_bot}
+\end{subfigure}
+\vspace{0.25cm}
+\begin{subfigure}[b]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/redesigned/fig3_4c_corr_nf_ton.png}
+    \caption{NF-ToN-IoT-v3}
+    \label{subfig:corr_nf_ton}
+\end{subfigure}
+\caption{Pairwise NetFlow Feature Correlation Matrices}
+\label{fig:feature_correlation_matrices}
+\end{figure}
+
+\section{Exploratory Data Analysis}
+
+\subsection{Attack Distribution}
+
+The three evaluation datasets show very different attack base-rate regimes across their respective held-out test partitions (see Table \ref{tab:cross_dataset_triad} and Table \ref{tab:split_class_distributions}): Gotham IoT ($28.1\%$ attack, 119 attack vs 305 benign sequences) is clearly a benign majority ($71.9\%$), in stark contrast to the attack-dominated regimes of NF-ToN-IoT-v3 ($88.3\%$ attack, 3,517 attack vs 465 benign sequences) and NF-BoT-IoT-v3 ($69.4\%$ attack, 560 attack vs 247 benign sequences). All three of the benchmark distributions represent testbed enrichment artifacts, as in an operational SOC deployment attack flows typically constitute $< 1\%$ of daily network telemetry \cite{sommer2010outside, vielberth2020security}. Juxtaposing a benign majority in one dataset with an attack majority in the other two directly tests the model's resilience to dramatic shifts in base rate, as examined in our threats to validity (Section~\ref{sec:threats_validity}).
+
+Figure \ref{fig:attack_class_distributions} shows the attack class distributions across all three benchmark regimes, clearly demonstrating the severe class imbalance and the very different attack mixtures present in the emulated cyber-range IoT topologies, the large enterprise campus testbed core and the volumetric flood.
+
+\begin{figure}[t!]
+\centering
+\begin{subfigure}[b]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/redesigned/fig3_5a_class_dist_gotham.png}
+    \caption{Gotham IoT 2025}
+    \label{subfig:class_dist_gotham}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/redesigned/fig3_5b_class_dist_nf_bot.png}
+    \caption{NF-BoT-IoT-v3}
+    \label{subfig:class_dist_nf_bot}
+\end{subfigure}
+\vspace{0.25cm}
+\begin{subfigure}[b]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/redesigned/fig3_5c_class_dist_nf_ton.png}
+    \caption{NF-ToN-IoT-v3}
+    \label{subfig:class_dist_nf_ton}
+\end{subfigure}
+\caption{Attack Family Class Distribution and Imbalance Across Benchmarks}
+\label{fig:attack_class_distributions}
+\end{figure}
+
+\subsection{Temporal Dynamics}
+
+The three datasets exhibit distinct temporal patterns:
+
+\textbf{Kill chain traffic (Gotham):} Sequential temporal ordering is critical. The attack progresses through distinct phases (reconnaissance $\to$ brute-force $\to$ exploitation $\to$ C\&C beaconing), and temporal context links the individual actions together to form a coherent kill chain. Individual snapshot representations can be effective at identifying localized scanning bursts (as evidenced by the linear probe F1 scores of 0.875 on TCP scan and 0.784 on UDP scan in Table~\ref{tab:granular_multiclass_attribution}). Still, multi-window sequence modeling is required to track progression from early reconnaissance through credential brute-forcing and remote beaconing.
+
+\textbf{Enterprise core traffic (NF-ToN):} Moderate temporal dynamics. Backdoor and injection attacks exhibit sustained communication patterns that benefit from temporal context. DoS and DDoS attacks exhibit rapid escalations captured within the 10-second window.
+
+\textbf{Volumetric floods (NF-BoT):} Minimal temporal dynamics. DoS and DDoS floods are instantaneous events whose traffic signature is present in a single snapshot. Adding temporal context via the 10-step sequence dilutes the instantaneous signal through the attention mechanism's low-pass filtering.
+
+Figure~\ref{fig:attack_timelines} shows the continuous timeline of attack activity over the three benchmark datasets, illustrating the gradual phase progression of Gotham IoT as opposed to the sharp spikes of NF-BoT and the sustained activity of NF-ToN. Figure~\ref{fig:multiwindow_class_composition} also details the class composition across observation window sizes ($T_{\text{win}} = 10\text{ s}, 30\text{ s}, 60\text{ s}$).
+
+\begin{figure}[htbp]
+\centering
+\begin{subfigure}[b]{0.98\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/redesigned/fig3_6a_timeline_gotham.png}
+    \caption{Gotham IoT 2025 Attack Progression}
+    \label{subfig:timeline_gotham}
+\end{subfigure}
+\vspace{0.15cm}
+\begin{subfigure}[b]{0.98\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/redesigned/fig3_6b_timeline_nf_bot.png}
+    \caption{NF-BoT-IoT-v3 Volumetric Attack Bursts}
+    \label{subfig:timeline_nf_bot}
+\end{subfigure}
+\vspace{0.15cm}
+\begin{subfigure}[b]{0.98\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/redesigned/fig3_6c_timeline_nf_ton.png}
+    \caption{NF-ToN-IoT-v3 Multi-Attack Progression}
+    \label{subfig:timeline_nf_ton}
+\end{subfigure}
+\caption{Continuous Temporal Traffic Progression Across Benchmarks}
+\label{fig:attack_timelines}
+\end{figure}
+
+\subsection{Inter-Dataset Similarity}
+
+The gap is quantified via two-sample Kolmogorov-Smirnov statistics (per feature) on the 28 structural descriptors. The average KS statistics are 0.484 for Gotham vs NF-ToN, 0.677 for Gotham vs NF-BoT and 0.576 for NF-ToN vs NF-BoT. The corresponding RBF-kernel Maximum Mean Discrepancies are 0.277, 0.488 and 0.325. The feature distributions across the datasets are fairly similar in the edge features (packet counts, byte volumes, durations) but quite different in the node-level structural metrics. The KS and MMD statistics all confirm that the three benchmarks have very distinct feature distributions. Cross-testbed domain shift is explicitly quantified in the cross-dataset transfer analysis (Chapter \ref{ch:results}).
+
+\subsection{Missing Data and Imputation}
+
+Feature validation across all three datasets confirmed complete telemetry coverage in the primary flow attributes. In NF-ToN-IoT-v3, the optional TCP flag attributes with unrecorded values are set to zero (i.e., inactive flag state), which maintains consistent tensor schemas without the introduction of any synthetic feature artifacts.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/redesigned/fig3_7_multiwindow_unified.png}
+\caption{Multi-Window Class Composition Across Sliding Window Sizes}
+\label{fig:multiwindow_class_composition}
+\end{figure}
+
+\subsection{Data Preprocessing, IP Mapping, and Label Harmonization}
+\label{subsec:preprocessing_and_mapping}
+
+In order to build leak-free spatio-temporal graphs from the raw NetFlow records, we run a standardized preprocessing pipeline on all three benchmarks.
+\begin{enumerate}[noitemsep, topsep=1pt]
+    \item \textbf{IP address to node mapping:} Within each sliding window $T_{\text{win}} = 10$\,s, unique IP addresses appearing as either source or destination endpoints are indexed into discrete graph vertices $\mathcal{V}_t = \{v_1, \dots, v_{|\mathcal{V}_t|}\}$. A host's vertex index is retained across successive windows so that its identity is preserved over the sequence. IPv4 and IPv6 endpoints are indexed by their observed address (no address normalization is performed).
+    \item \textbf{Flow records as edges:} Each retained flow record becomes one directed edge between its endpoint hosts, carrying the ten edge attributes specified in Table~\ref{tab:edge_features}. No explicit 5-tuple deduplication is performed, so multiple records for the same long-lived connection appear as separate edges within a window.
+    \item \textbf{Label harmonization and mapping:} In the NetFlow-v3 schemas \cite{sarhan2022standard, luay2025time}, granular sub-attacks are collapsed into higher-level operational threat families. Gotham's 12 raw labels are grouped: the 4 Mirai variants are collapsed into a single \texttt{Mirai Botnet} label, and the 3 Merlin variants into a single \texttt{Merlin C\&C} label. Together with the 4 standalone attack vectors (\textit{CoAP Amplification}, \textit{TCP Port Scan}, \textit{UDP Port Scan}, and \textit{Telnet Brute Force}) and benign traffic, this yields the 7 evaluation classes used throughout this thesis. NF-BoT-IoT and NF-ToN-IoT use their published 4-class and 9-class taxonomies, respectively.
+\end{enumerate}
+
+\section{Dataset Summary}
+
+These three benchmarks look at completely separate operational stressors for network defense: Gotham IoT looks at sequential kill-chain attribution over L=10 observation windows; NF-ToN-IoT-v3 looks at false positive suppression in the face of high-volume benign background traffic in an enterprise campus scenario; and NF-BoT-IoT-v3 looks at the detection of instantaneous volumetric bursts where simple temporal sequence averaging would be ineffective.

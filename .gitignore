@@ -42,7 +42,6 @@ Thumbs.db
 !master_result.json
 
 # LaTeX build artifacts
-*.tex
 *.aux
 *.out
 *.toc

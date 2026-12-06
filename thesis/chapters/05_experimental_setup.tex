@@ -1,0 +1,305 @@
+% =============================================================
+% Chapter 5: Experimental Setup
+% =============================================================
+\chapter{Experimental Setup}
+
+In order to properly evaluate the MC-STGAT-IDS framework, we need to have a very rigorous set of experimental protocols in place covering the hardware and software environments, the multi-tiered evaluation metrics, the baseline models, the statistical confidence intervals and the reproducibility criteria.
+
+\section{Hardware and Software}
+
+All experiments are run in an isolated, deterministic execution environment. The compute specifications and key software dependencies are detailed in Table \ref{tab:compute}.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Compute Environment and Software Dependencies}
+\label{tab:compute}
+\begin{tabularx}{\textwidth}{@{} >{\bfseries}p{3.6cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Component} & \textbf{Specification} \\
+\midrule
+Host Processor (CPU) & AMD Ryzen 7 5800X 8-Core Processor (8 Cores, 16 Threads, 3.80\,GHz base, up to 4.70\,GHz boost, 32\,MB L3 Cache) \\
+Host Memory (RAM) & 32\,GB DDR4 Dual-Channel (3200\,MHz) \\
+GPU Acceleration & NVIDIA GeForce RTX 3070 (8\,GB GDDR6 VRAM, 5,888 CUDA Cores, Ampere Architecture, 256-bit bus, Desktop) \\
+Operating System & Microsoft Windows 11 Pro 64-bit (Build 26200) \\
+Programming Language & Python 3.11.9 (64-bit runtime) \\
+Deep Learning Framework & PyTorch 2.1.2+cu121 (CUDA 12.1, cuDNN accelerated) \\
+Geometric Graph Learning & PyTorch Geometric (PyG) 2.4.0 \\
+Network Analysis & NetworkX 3.2.1, SciPy 1.11.4 \\
+Data Processing \& ML & Scikit-Learn 1.3.2, NumPy 1.26.4, Pandas 2.1.4 \\
+GPU Driver / CUDA Runtime & NVIDIA Display Driver 537.13 (CUDA UMD: 12.2) / CUDA 12.1 Runtime \\
+\bottomrule
+\end{tabularx}
+
+\vspace{0.4em}
+\parbox{\textwidth}{\footnotesize\textit{Note:} The GPU display driver ships a CUDA user-mode driver (UMD) version (12.2) that is newer than the CUDA runtime (12.1) against which PyTorch was compiled; this is the expected, supported configuration.}
+\end{table}
+
+All the library versions in Table \ref{tab:compute} were checked against the installed environment (pip freeze) rather than transcribed from memory.
+
+All pipeline components are implemented in PyTorch \cite{paszke2019pytorch} with PyTorch Geometric \cite{fey2019fast}; the frozen linear probes, the clustering diagnostics and the metric computation all make use of scikit-learn \cite{pedregosa2011scikit}.
+
+\section{Evaluation Metrics}
+
+The evaluation of the MC-STGAT-IDS and the benchmark baselines is split across three complementary operational levels: binary anomaly triage, multi-class threat family attribution and operational alert fatigue.
+
+\subsection{Binary Detection Metrics}
+
+Within Security Operations Center workflows \cite{vielberth2020security}, automated binary triage filters the huge volume of background telemetry prior to any suspicious events being escalated to a human analyst. The following metrics are used to assess the efficacy of binary classification:
+\begin{itemize}
+    \item \textbf{Binary F1 Score ($F_1$):} Harmonic mean of precision and recall for the positive (attack) class:
+    \begin{equation}
+    F_1 = \frac{2 \cdot \text{Precision} \cdot \text{Recall}}{\text{Precision} + \text{Recall}} = \frac{2 \cdot \text{TP}}{2 \cdot \text{TP} + \text{FP} + \text{FN}}
+    \end{equation}
+    
+    \item \textbf{Receiver Operating Characteristic AUC (ROC-AUC):} Area under the true positive rate versus the false positive rate curve over all possible operating thresholds $\tau \in [0, 1]$.
+    
+    \item \textbf{Precision-Recall AUC (PR-AUC):} Area under the precision versus recall curve. This is highly informative under conditions of severe class imbalance (where benign flows dominate).
+    
+    \item \textbf{False Positive Rate (FPR \%):} The proportion of benign events erroneously flagged as intrusions:
+    \begin{equation}
+    \text{FPR} = \frac{\text{FP}}{\text{FP} + \text{TN}}
+    \end{equation}
+    Minimizing the FPR is critical to avoid SOC alert fatigue and analyst desensitization.
+    
+    \item \textbf{False Negative Rate (FNR \%):} The proportion of actual attacks that breach detection:
+    \begin{equation}
+    \text{FNR} = \frac{\text{FN}}{\text{FN} + \text{TP}} = 1 - \text{Recall}
+    \end{equation}
+    Minimizing the FNR is a key operational objective---a false negative represents an unmitigated network compromise.
+\end{itemize}
+
+\subsection{Multi-Class Attack Attribution Metrics}
+
+For forensic attribution and automated incident response, fine-grained multi-class classification is evaluated:
+
+\begin{definition}[Macro-F1 Averaging Conventions and Zero-Support Reconciliation]
+\label{def:macro_f1_conventions}
+Let $\mathcal{C}$ denote the nominal schema classes of the intrusion dataset ($|\mathcal{C}| = C$, e.g., C=7 for Gotham IoT) and let $\mathcal{C}_{\text{active}} \subseteq \mathcal{C}$ denote the subset of active classes which have non-zero ground truth instances in the test partition ($N_c$ > 0 for all $c \in \mathcal{C}_{\text{active}}$, with $|\mathcal{C}_{\text{active}}| = C_{\text{active}}$). We define two non-interchangeable evaluation schemes:
+\begin{enumerate}
+    \item \textbf{Active-Class Macro-F1 ($\text{Macro-}F_{1,\text{active}}$):} The unweighted arithmetic mean computed strictly across classes with non-zero test support:
+    \begin{equation}
+    \text{Macro-}F_{1,\text{active}} = \frac{1}{C_{\text{active}}} \sum_{c \in \mathcal{C}_{\text{active}}} F_{1,c}
+    \end{equation}
+    Standard precision, recall, and F1 are mathematically undefined for zero-support classes (where both TP and FN are zero), so Active-Class Macro-F1 is the defensible measure of empirical classification performance over the observable threats. On Gotham IoT, we have $C_{\text{active}} = 5$ active classes in total (4 attack classes plus Benign), with CoAP Amplification and UDP Port Scan both having zero test instances.
+    \item \textbf{Seven-Class Nominal Macro-F1 ($\text{Macro-}F_{1,7}$):} The arithmetic mean across all $C=7$ schema classes, with structural zeros ($F_{1,c} = 0.0$) assigned to classes with zero test support:
+    \begin{equation}
+    \text{Macro-}F_{1,7} = \frac{1}{C} \left( \sum_{c \in \mathcal{C}_{\text{active}}} F_{1,c} + \sum_{c \in \mathcal{C} \setminus \mathcal{C}_{\text{active}}} 0 \right) = \frac{C_{\text{active}}}{C} \cdot \text{Macro-}F_{1,\text{active}}
+    \end{equation}
+This metric is kept in for backward compatibility with the prior literature which looked at nominal 7-class label schemes without the dropping of the zero support categories.
+\end{enumerate}
+Every table and every text in the thesis makes it explicitly clear which convention is being reported. Controlled ablations report $\text{Macro-}F_{1,\text{active}}$ to avoid artificial zero inflation, whereas the primary comparative tables report $\text{Macro-}F_{1,\text{active}}$ along with the full per-class breakdowns (Table \ref{tab:main_model_classwise_breakdown}); the Seven-Class Nominal convention is reported where backward compatibility with the prior 7-class literature is required.
+\end{definition}
+
+\begin{itemize}
+    \item \textbf{Weighted F1:} Per-class F1 scores weighted by the class support $N_c$:
+    \begin{equation}
+    \text{Weighted-}F_1 = \frac{1}{\sum_{c=1}^C N_c} \sum_{c=1}^C N_c \cdot F_{1,c}
+    \end{equation}
+\end{itemize}
+
+\subsection{XAI Diagnostic Metrics}
+
+\begin{itemize}
+    \item \textbf{Shannon Attention Entropy ($\mathcal{H}$):} Quantifies temporal focus dispersion across the sequence length $L=10$:
+    \begin{equation}
+    \mathcal{H} = -\sum_{t=1}^{L} \alpha_t \ln \alpha_t
+    \end{equation}
+    The uniform distribution upper bound is $\ln(10) \approx 2.3026$ nats. Lower values indicate a sharp, localized temporal focus.
+    
+    \item \textbf{Gini Sparsity Coefficient ($G$):} Measures the concentration of Integrated Gradients feature attributions:
+    \begin{equation}
+    G = \frac{\sum_{i=1}^M \sum_{j=1}^M |a_i - a_j|}{2 M \sum_{i=1}^M a_i} \in [0, 1]
+    \end{equation}
+    where $M$ is the number of input features and $a_i$ is the absolute attribution of feature $i$. Values near 1 signify sparse, highly localized explanations.
+\end{itemize}
+
+\clearpage
+\subsection{Operating Decision Thresholds and Provenance}
+\label{subsec:threshold_provenance}
+
+In binary intrusion detection, the decision threshold $\tau \in [0, 1]$ governs the operational trade-off between intrusion recall (minimizing false negatives) and alert precision (minimizing false alarms). Crucially, \textbf{all operating thresholds evaluated in this thesis were calibrated strictly on held-out validation partitions without observing test labels}; the test set was held strictly blinded until post-calibration scoring. To eliminate ambiguity regarding threshold selection across benchmark tables, Table~\ref{tab:threshold_provenance} documents the exact provenance, optimization objective, and selection rule of every operating threshold evaluated in this thesis, as logged in \texttt{master\_result.json}.
+
+\begin{table}[!htbp]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{0.84}
+\setlength{\tabcolsep}{3.0pt}
+\caption{Decision Threshold Provenance and Validation Calibration Matrix}
+\label{tab:threshold_provenance}
+\begin{tabularx}{\textwidth}{@{} >{\bfseries\raggedright\arraybackslash}p{2.7cm} >{\raggedright\arraybackslash}p{4.1cm} c >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Benchmark} & \textbf{Model Configuration} & \textbf{Threshold $\tau$} & \textbf{Calibration Protocol and Operational Rationale (Validation Split Only)} \\
+\midrule
+All Benchmarks & Baseline Models (All) & 0.5000 & Canonical default; evaluated without threshold search to reflect off-the-shelf deployment. \\
+\midrule
+\multirow[t]{3}{*}{Gotham IoT 2025} 
+& MoCo Frozen Single & 0.4874 & Grid search on validation split ($\tau \in [0.01, 0.99]$, step $0.001$) maximizing validation Binary F1. \\
+& MoCo 3-Seed Ensemble & 0.4498 & Grid search on validation ensemble probabilities maximizing validation Binary F1. \\
+& MoCo Fine-Tuned Single & 0.8488 & High-precision validation operating point selected to bound validation FPR $\le 0.1\%$. \\
+\midrule
+\multirow[t]{3}{*}{NF-ToN-IoT-v3} 
+& MoCo Frozen Single & 0.5404 & Grid search on validation split maximizing validation Binary F1. \\
+& MoCo 3-Seed Ensemble & 0.4804 & Validation false-alarm suppression point: minimizing validation FPR subject to validation Recall $\ge 95\%$. \\
+& MoCo Fine-Tuned Single & 0.4469 & Grid search on validation split maximizing validation Binary F1 under end-to-end tuning. \\
+\midrule
+\multirow[t]{3}{*}{NF-BoT-IoT-v3} 
+& Dense Highway Single & 0.7697 & Grid search on validation split maximizing validation Binary F1. \\
+& Dense Highway Ensemble & 0.7561 / 0.1000 & Primary: validation F1-optimal threshold $\tau = 0.7561$ (maximizing validation Binary F1 over grid $[0.01, 0.99]$). Secondary: pre-calibrated flood containment mode $\tau = 0.1000$ (selected on validation split to enforce extreme sensitivity $\text{FNR}_{\text{val}} \le 0.5\%$ against catastrophic volumetric floods). \\
+& Dense Highway Fine-Tuned & 0.7487 & Grid search on validation split maximizing validation Binary F1. \\
+\midrule
+\parbox[t]{2.5cm}{\raggedright\textbf{Cross-Domain Transfer}\\\scriptsize(Table~\ref{tab:cross_dataset_transfer})}
+& Gotham Source Transfer & 0.3247 & High-recall operational point determined strictly on Gotham source validation partition. \\
+& NF-ToN Source Transfer & 0.4940 & Balanced operational point determined strictly on NF-ToN source validation partition. \\
+& NF-BoT Source Transfer & 0.7955 & Volumetric flood operational point determined strictly on NF-BoT source validation partition. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\clearpage
+\section{Baseline Models and Controlled Protocols}
+
+To benchmark MC-STGAT-IDS against established paradigms, we evaluate 11 baselines and ablations under the same temporal splits and data representations. In addition to the 5 static snapshot neural baselines (one non-relational MLP and four supervised GNNs: GCN, Supervised GATv2, GraphSAGE, and E-GraphSAGE), we evaluate two competitive classical tabular learners (Random Forest and XGBoost), two self-supervised controls (the DGI-based Anomal-E and the non-contrastive BYOL), a fully supervised spatio-temporal baseline without self-supervision (Supervised GATv2 + 2-Layer GRU), and a recurrent temporal head ablation (Frozen MoCo + 2-Layer GRU) trained directly on frozen spatial MoCo embeddings without Variable Selection Networks or Dense Highway conduits. Table~\ref{tab:baselines} details the full suite of baselines and ablations across tabular, deep neural, inductive GNN, spatio-temporal, and self-supervised graph paradigms.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{1.0}
+\setlength{\tabcolsep}{4pt}
+\caption{Baseline Models Evaluated Across Benchmarks}
+\label{tab:baselines}
+
+\begin{tabularx}{\textwidth}{@{} >{\bfseries\raggedright\arraybackslash}p{2.8cm} >{\raggedright\arraybackslash}p{3.0cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Model} & \textbf{Category} & \textbf{Key Architectural Formulation} \\
+\midrule
+Random Forest & Tabular Ensemble & 200 balanced decision trees trained on a 37-d pooled feature vector (7 aggregated node statistics + 10 aggregated edge statistics + 20 density and centrality descriptors, a fixed subset of the 28 pipeline structural metrics retaining those with direct density or centrality interpretation) \\
+XGBoost & Gradient Boosting & 200 depth-6 gradient boosted trees with balanced sample weighting on the same 37-d pooled feature vector \cite{chen2016xgboost} \\
+MLP & Deep Neural Network & 3-layer fully connected network (128-64-32) with ReLU and Dropout(0.2) \\
+GraphSAGE & Inductive GNN & 2-layer mean aggregator with neighborhood sampling \cite{hamilton2017inductive} \\
+GCN & Spectral GNN & 2-layer first-order spectral graph convolution \cite{kipf2016semi} \\
+Supervised GATv2 & Spatial Attention GNN & 2-layer graph attention network with 4 heads and query-conditioned (dynamic) attention \cite{brody2021gatv2} \\
+Supervised GATv2 + 2-Layer GRU & Spatio-Temporal Baseline (No SSL) & 2-layer GRU (128 units) trained on sequences of frozen supervised GATv2 snapshot embeddings without SSL pretraining or VSN/Highway \\
+E-GraphSAGE & Extended Edge GNN & GraphSAGE with edge feature concatenation \cite{lo2022e-graphsage} \\
+Anomal-E & Self-Supervised GNN & Deep Graph Infomax (DGI) objective on E-GraphSAGE encoder \cite{caville2022anomal} \\
+BYOL & Non-Contrastive SSL Baseline & Bootstrap-Your-Own-Latent (BYOL) pretrained GAT encoder; no negative memory queue; identical 128-d projection as MoCo for fair self-supervised comparison \\
+Frozen MoCo + 2-Layer GRU & Recurrent Temporal Ablation & 2-layer GRU (128 units) trained directly on frozen MoCo spatial embeddings without VSN or Dense Highway \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\noindent\textbf{Baseline Training Context and Evaluation Parity:} As summarized in Table~\ref{tab:baseline_protocol}, baselines use standard cross-entropy and 40-epoch budgets \cite{sarhan2022standard, caville2022anomal}, whereas MC-STGAT-IDS uses extended SSL/fine-tuning budgets and focal loss for representation separability and class-imbalance robustness. To ensure population parity, all baselines were re-scored from trained checkpoints on the exact same sequence-level test units ($N = 424$ Gotham, $N = 3{,}982$ NF-ToN, $N = 807$ NF-BoT) at each sequence's terminal snapshot.
+
+\subsection{Standardized Experimental Protocol}
+
+All eleven baselines and MC-STGAT-IDS share identical graph windowing ($W=10\text{ s}, S=1\text{ s}, L=10$), chronological splits ($70\%/15\%/15\%$), and input feature dimensions. Table~\ref{tab:baseline_protocol} details the supervised snapshot and Anomal-E protocols (including the 40-epoch budget used by the two recurrent ablations), while the remaining baselines are specified in Tables~\ref{tab:baselines} and~\ref{tab:byol_params}.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Baseline Implementation and Training Protocol Specifications}
+\label{tab:baseline_protocol}
+\begin{tabularx}{\textwidth}{@{} >{\bfseries}p{2.6cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Component} & \textbf{Supervised Baselines (MLP, GCN, GATv2, GraphSAGE, E-GraphSAGE)} & \textbf{Self-Supervised Baseline (Anomal-E)} & \textbf{Proposed MC-STGAT-IDS} \\
+\midrule
+\textbf{Framework / Backbone} & PyTorch Geometric (PyG) standard implementations & Deep Graph Infomax (DGI) on E-GraphSAGE & Spatio-Temporal GAT + Temporal Fusion (BiGRU + Attention + Highway) \\
+\textbf{Input Dimensions} & 7 node features, 10 edge features & 7 node features, 10 edge features & 7 node features, 10 edge features across 10-step sequence ($L=10$) \\
+\textbf{Latent Dimensions} & 128 hidden units & 128 latent dimensions & Spatial GAT: 128 units (4 heads, $d_{\text{head}}=32$); Temporal TFT: 128 units (2 heads, $d_k=64$) \\
+\textbf{Optimizer \& LR} & AdamW \cite{loshchilov2019decoupled} ($\text{lr} = 1\times 10^{-3}$, weight decay $= 1\times 10^{-3}$) & AdamW \cite{loshchilov2019decoupled} ($\text{lr} = 1\times 10^{-3}$, weight decay $= 1\times 10^{-3}$) & Adam \cite{kingma2015adam} ($\text{lr} = 1\times 10^{-3}$, weight decay $= 1\times 10^{-3}$) \\
+\textbf{Training Budget} & Max 40 epochs; Early stopping patience = 10 on val Macro-F1 (baselines; proposed model uses validation loss per Table~\ref{tab:training_protocol_summary}) & 30 epochs DGI SSL pretraining + frozen linear probe evaluation & Up to 50 epochs SSL pretraining + up to 50 epochs sequence fine-tuning (extended to 75 epochs for NF-ToN due to delayed convergence on the 3,982-sequence partition, totaling up to 100--125 cumulative epochs across both phases) with early stopping \\
+\textbf{Batch Size} & 64 & 64 (pretraining) / full-batch LogisticRegression & 64 (TFT sequence training) / 512 (frozen sequence) / 16 (fine-tuning) \\
+\textbf{Loss Formulation} & Multi-class cross-entropy (unweighted) & Mutual information maximization (BCE); downstream LogisticRegression with \texttt{class\_weight} = \newline \texttt{'balanced'} & Contrastive InfoNCE loss (Phase 2) + dual-head multi-task focal loss \cite{lin2017focal} (Phase 3; $w_{\text{multi}}=0.5$, $\text{pos\_weight}=3$, $\gamma=2.0$, $\alpha=0.25$) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\noindent\textbf{Training Budget and Objective Parity Disclosure:} As summarized in Table~\ref{tab:baseline_protocol}, the computational budgets and training objectives are \textbf{unequal} and were \textbf{not matched} between the baseline models and the proposed architecture. The baseline graph models were constrained to a maximum of 40 epochs trained under standard unweighted cross-entropy loss following established literature conventions. In contrast, the proposed MC-STGAT-IDS leverages up to 50 epochs of self-supervised contrastive pretraining followed by up to 50 epochs of dual-head focal loss sequence fine-tuning (extended to 75 epochs for NF-ToN, totaling up to 100--125 cumulative training epochs across both phases) and validation grid optimization. Baselines were trained with the canonical single-seed protocol (seed 42) and evaluated at the default $\tau = 0.5$; MC-STGAT-IDS uses validation-calibrated thresholds and a three-seed ensemble. We therefore treat baseline FPR/FNR values throughout Chapters 6–8 as descriptive characterizations of each architecture at its published default operating point, not as like-for-like operating-point comparisons. The fair comparison is restricted to threshold-independent metrics (ROC-AUC, PR-AUC) and matched-TPR/matched-FPR operating points (Table~\ref{tab:nfbot_benchmark}). This computational, seed-count, and procedural asymmetry constitutes an acknowledged evaluation limitation, as formally examined in Section~\ref{sec:threats_validity}.
+
+\section{Statistical Confidence Methodology}
+\label{sec:statistical_confidence}
+
+In high-stakes cybersecurity environments, empirical claims must be supported by rigorous statistical confidence intervals:
+
+\subsection{Zero-Occurrence Interval: Rule of Three}
+
+When the IDS achieves zero false negatives (k=0 observed failures in n independent attack trials), the standard normal approximations break down. In this regime, we apply the mathematical Rule of Three \cite{louis1981confidence, hanley1983if}:
+
+\begin{theorem}[Rule of Three]
+\label{thm:rule_of_three}
+Let $X \sim \text{Binomial}(n, p)$ be the number of false negative failures in n independent trials. If no failures are observed (k = 0), the upper 95\% confidence limit for the true underlying failure probability p is:
+\begin{equation}
+p_{95\%} = 1 - (0.05)^{1/n} \approx \frac{-\ln(0.05)}{n} \approx \frac{2.996}{n} \approx \frac{3}{n}
+\end{equation}
+So the 95\% confidence interval for p is [0, 3/n].
+\end{theorem}
+
+\noindent\textbf{Qualification of Independence Under Sliding Windows:} The analytical formulation of Theorem~\ref{thm:rule_of_three} and the binomial model assume $n$ mutually independent trials. However, because consecutive temporal sequences of length $L=10$ with step stride $S=1$ share $L-1=9$ overlapping graph snapshots, adjacent evaluation units exhibit non-zero serial temporal autocorrelation. Consequently, treating the sequence test set as $n$ strictly independent observations is nominal; the resulting Rule of Three, Wilson score, and Clopper-Pearson intervals represent descriptive, optimistic lower bounds on sampling variance rather than exact error bounds for independent draws (see Section~\ref{sec:threats_validity}).
+
+\subsection{Non-Zero Occurrence Intervals: Wilson Score and Clopper-Pearson Exact}
+
+When small non-zero failure counts occur (k > 0), we compute the Wilson Score Interval \cite{wilson1927probable, newcombe1998two}, which maintains the nominal coverage in the face of extreme skew:
+\begin{equation}
+\label{eq:wilson_score}
+w = \frac{2n \hat{p} + z^2 \pm z \sqrt{4n\hat{p}(1-\hat{p}) + z^2}}{2(n + z^2)}
+\end{equation}
+where $\hat{p} = k/n$ and $z = 1.96$ for a 95\% two-sided confidence interval.
+
+For very small non-zero counts (k < 10), we report the Clopper-Pearson exact binomial interval \cite{clopper1934use}, which is valid in the region where the normal approximation upon which the Wilson score is based breaks down.
+
+Table \ref{tab:ci} gives the resulting statistical bounds on the empirical detection performance of the MC-STGAT-IDS.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{4pt}
+\caption{Statistical Confidence Intervals for Intrusion Miss Rates}
+\label{tab:ci}
+\begin{tabularx}{\textwidth}{@{} 
+  >{\raggedright\arraybackslash\bfseries}p{5.5cm} 
+  >{\centering\arraybackslash}p{1.8cm} 
+  >{\centering\arraybackslash}p{1.8cm} 
+  >{\centering\arraybackslash}p{1.8cm} 
+  >{\raggedright\arraybackslash}X 
+@{}}
+\toprule
+\textbf{Benchmark / Model Configuration} & \textbf{Trials ($n$)} & \textbf{Misses ($k$)} & \textbf{Point FNR} & \textbf{95\% Confidence Interval} \\
+\midrule
+Gotham IoT (MoCo Frozen Single) & 119 & 0 & 0.00\% & $[0.00\%, 2.52\%]$ (Rule of Three) \\
+Gotham IoT (MoCo 3-Seed Ensemble) & 119 & 0 & 0.00\% & $[0.00\%, 2.52\%]$ (Rule of Three) \\
+NF-ToN-IoT-v3 (MoCo 3-Seed Ensemble) & 3,517 & 123 & 3.50\% & $[2.94\%, 4.16\%]$ (Wilson Score) \\
+NF-BoT-IoT-v3 (Dense Highway Ensemble) & 560 & 2 & 0.36\% & $[0.04\%, 1.28\%]$ (Clopper-Pearson Exact) \\
+\bottomrule
+\end{tabularx}
+
+\vspace{0.4em}
+\parbox{\textwidth}{\footnotesize\textit{Note:} Analytical binomial intervals (Wilson score, Clopper-Pearson, and Rule of Three) assume conditionally independent observation trials. Because sliding sequences ($L=10$, stride $S=1$\,s) share 9 of 10 observation snapshots, temporal autocorrelation reduces effective sample size below nominal sequence counts $n$. These analytical intervals represent nominal observational bounds; block-bootstrap and episode-level implications are discussed in Section~\ref{sec:threats_validity}. For zero-miss configurations (Gotham, $k=0$, $n=119$), the Rule of Three column reports the \emph{one-sided} 95\% upper bound (3/n $\approx$ 2.52\%); the \emph{two-sided} 95\% Clopper–Pearson exact upper bound for the same zero-miss data is $1 - (0.025)^{1/119} \approx 3.05\%$ (whereas the Abstract reports the independent episode-level bound $3/14 \approx 21.43\%$). Both conventions are arithmetically exact for the underlying data; the choice of one-sided vs two-sided is a reporting convention.}
+\end{table}
+
+\subsection{Autocorrelation Robustness: Moving Block Bootstrap (MBB)}
+\label{subsec:mbb_methodology}
+
+As adjacent sliding windows (L = 10, S = 1s) share 9 of the 10 graph snapshots, the nominal sample size N is an overestimate of the independent degrees of freedom ($df_{\text{eff}} \approx N / 10$). To quantify the effect of serial temporal autocorrelation directly without making any parametric independence assumptions, we apply the Moving Block Bootstrap (MBB) \cite{kunsch1989jackknife, liu1992moving} to all benchmarks.
+
+Let $\{(\mathbf{y}_i, \hat{p}_i)\}_{i=1}^N$ denote the chronological sequence of test targets and predicted intrusion probabilities. For a temporal block length $\ell_{\text{block}} \ge L$ matching or exceeding the autocorrelation memory span, the test partition is partitioned into $N - \ell_{\text{block}} + 1$ overlapping contiguous temporal blocks $\mathcal{B}_j = \{(\mathbf{y}_{j+k}, \hat{p}_{j+k})\}_{k=0}^{\ell_{\text{block}}-1}$. Resampling $\lceil N / \ell_{\text{block}} \rceil$ blocks uniformly with replacement constructs pseudo-replicate test sets that preserve the empirical autocorrelation structure within each block. Crucially, the Moving Block Bootstrap assumes that the underlying time series is stationary across blocks: it preserves stationary short-range autocorrelation within each block of length $\ell_{\text{block}}$, but treats distinct blocks as interchangeable. Consequently, MBB does not preserve monotonic temporal trends, diurnal traffic cycles, or non-stationary multi-phase attack drifts that extend beyond the block length. We state this stationarity assumption explicitly as a methodological boundary. Across $N_{\text{boot}} = 2{,}000$ bootstrap replications with baseline block length $\ell_{\text{block}}=10$ and sensitivity block length $\ell_{\text{block}}=20$, the empirical 95\% percentile confidence intervals $[\hat{\theta}_{0.025}, \hat{\theta}_{0.975}]$ demonstrate stability under varying autocorrelation assumptions:
+\begin{itemize}
+    \item \textbf{Gotham IoT (3-Seed Ensemble):} At $\ell_{\text{block}}=10$, Test ROC-AUC is $[0.9996, 1.0000]$, Binary F1 is $[0.9950, 1.0000]$, FNR is $[0.0000, 0.0000]$ (a degenerate interval: every bootstrap replicate contains 0 misses out of 119 attack sequences, so resampling cannot generate non-zero FNR variance under a classifier achieving $100\%$ attack recall on every draw), and Active-Class Macro-F1 is $[0.4227, 0.8512]$. At $\ell_{\text{block}}=20$, the intervals remain virtually unchanged: ROC-AUC $[0.9997, 1.0000]$, Binary F1 $[0.9953, 1.0000]$, FNR $[0.0000, 0.0000]$, and Macro-F1 $[0.4227, 0.8548]$. Importantly, because the empirical 95\% MBB confidence interval for Gotham Active-Class Macro-F1 ($[0.4227, 0.8512]$) contains the point estimate of the strongest baseline (E-GraphSAGE at $0.5475$), the observed Macro-F1 performance advantage on Gotham is not statistically resolved when assessed via the block bootstrap under serial autocorrelation.
+    \item \textbf{NF-ToN-IoT-v3 (3-Seed Ensemble):} At the operational false-alarm mitigation threshold (matching Table~\ref{tab:ci} and Table~\ref{tab:nfton_benchmark} with a Point FNR of $3.50\%$, 123 misses out of 3,517), the empirical 95\% MBB intervals across $N_{\text{boot}} = 2{,}000$ resamples cleanly bracket the empirical point estimate: at $\ell_{\text{block}}=10$, Test ROC-AUC is $[0.9844, 0.9930]$, Binary F1 is $[0.9702, 0.9838]$, Active-Class Macro-F1 is $[0.7591, 0.8558]$, and FNR is $[0.0236, 0.0461]$ (cleanly bracketing the 3.50\% point estimate and fully compatible with the Wilson score interval $[0.0294, 0.0416]$). Under $\ell_{\text{block}}=20$, serial temporal variance increases moderately: ROC-AUC $[0.9830, 0.9940]$, Binary F1 $[0.9685, 0.9856]$, Macro-F1 $[0.7555, 0.8726]$, and FNR $[0.0214, 0.0492]$.
+    \item \textbf{NF-BoT-IoT-v3 (Vanilla TFT 3-Seed Ensemble, evaluated at the default $\tau = 0.500$ reference threshold; not the Dense Highway operating point reported in Table~\ref{tab:nfbot_benchmark}):} At $\ell_{\text{block}}=10$, Test ROC-AUC is $[0.7205, 0.8298]$, Binary F1 is $[0.7517, 0.8846]$, and Macro-F1 is $[0.1475, 0.2435]$. At $\ell_{\text{block}}=20$, the intervals span ROC-AUC $[0.7148, 0.8382]$, Binary F1 $[0.7231, 0.8991]$, and Macro-F1 $[0.1474, 0.2818]$, reflecting the variance induced by high-volume flood bursts across long temporal blocks. \emph{Note: The Dense Highway MBB was not performed. The vanilla TFT MBB intervals reported above are provided as a proxy for the autocorrelation structure in sequence-level variance; they do not represent the Dense Highway operating point. The Dense Highway point estimates in Table~\ref{tab:ci} are based on analytical exact intervals, and no bootstrap confidence statement is made for its Macro-F1. This is an acknowledged limitation (Section~\ref{sec:threats_validity}, item 2).}
+\end{itemize}
+The empirical MBB bounds reveal two quite different behaviours which must be reported separately. For ROC-AUC, Binary F1 and Active-Class Macro-F1, the serial correlation leads to wider bootstrap intervals than would be the case under the nominal i.i.d. binomial approximations. This confirms that the analytical intervals in Table \ref{tab:ci} are in fact optimistic in the presence of serial correlation. For the Gotham FNR, the MBB interval is degenerate ([0.0000, 0.0000]) as every bootstrap replicate contains zero misses across all 119 attack sequences. A resampling procedure cannot generate any variance in a metric which is zero on every bootstrap draw, so the MBB FNR bound provides no additional information in this case beyond the empirical point estimate of zero misses. The Rule of Three and Clopper-Pearson intervals in Table \ref{tab:ci} are therefore the appropriate descriptive upper bounds in the zero-misses FNR case, and the main contribution of the MBB is to quantify the effect of serial correlation on the variance of the discrimination and multi-class metrics where the variance is non-degenerate.
+
+\section{Reproducibility Protocol}
+
+All source code, data preprocessing pipelines, pretrained model checkpoints, and evaluation scripts are structured for complete determinism:
+\begin{itemize}
+    \item \textbf{Deterministic Seeds:} Global seeds 1337, 2024, and 7 are enforced across PyTorch, NumPy, and the Python standard library. CUDA convolution benchmarking is fixed (\texttt{torch.backends.cudnn.deterministic = True}).
+    \item \textbf{Model Checkpoints:} Pretrained encoders and downstream TFT checkpoints are stored in a versioned fashion for reproducibility (see repository README).
+    \item \textbf{Normalization Artifacts:} Feature scaling parameters are calculated strictly on the training partition and persisted for strictly reproducible deployment. The test splits are normalized using the training partition parameters only.
+    \item \textbf{Evaluation Logs:} All raw predictions, per-class confusion matrices, and integrated gradient attributions are logged in structured JSON files.
+\end{itemize}
+
+\subsection{Code and Data Availability}
+
+The implementation, training scripts, evaluation code, and figure generation notebooks are available at \url{https://github.com/asicoltd/MC-STGAT-IDS}. The Gotham Dataset 2025 is available via Zenodo (DOI \texttt{10.5281/zenodo.14502760}) and the NF-ToN-IoT-v3 and NF-BoT-IoT-v3 benchmarks are included with the NetFlow-v3 dataset as described in Section~\ref{sec:lit_datasets}. The library versions used to generate each of the numbers reported are pinned in the \texttt{requirements.txt} file in the repository. The aggregate result files underpinning Chapters~\ref{ch:results} and~\ref{ch:discussion} are available alongside the notebooks.

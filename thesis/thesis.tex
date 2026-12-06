@@ -1,0 +1,83 @@
+\PassOptionsToPackage{dvipsnames}{xcolor}
+% !TEX TS-program = xelatex
+% !TEX encoding = UTF-8 Unicode
+% =============================================================
+% MC-STGAT-IDS: Momentum-Contrastive Spatio-Temporal Graph
+% Attention Networks for Multi-Domain Network Intrusion Detection
+%
+% Master thesis document -- East West University
+% =============================================================
+\documentclass[12pt, a4paper]{report}
+\input{preamble}
+
+\begin{document}
+
+% ---------- Front Matter (Roman numerals) ----------
+% Note: \frontmatter is not supported by Tectonic -- using manual Roman page numbering
+\hypersetup{pageanchor=false}
+\input{title_page}
+\hypersetup{pageanchor=true}
+
+\pagestyle{plain}
+\pagenumbering{roman}
+\setcounter{page}{1}
+
+\input{declaration}
+\input{acknowledgment}
+\input{approval_page}
+\input{abstract}
+% \input{keywords} % formatted on abstract page
+\input{abbreviations}
+
+\begingroup
+\singlespacing
+\setlength{\parskip}{0pt}
+\let\origaddvspace\addvspace
+\renewcommand{\addvspace}[1]{\origaddvspace{4pt}}
+\small
+\tableofcontents
+\endgroup
+\clearpage
+
+\begingroup
+\singlespacing
+\setlength{\parskip}{0pt}
+\let\origaddvspace\addvspace
+\renewcommand{\addvspace}[1]{\origaddvspace{2pt}}
+\small
+\listoffigures
+\endgroup
+\clearpage
+
+\begingroup
+\singlespacing
+\setlength{\parskip}{0pt}
+\let\origaddvspace\addvspace
+\renewcommand{\addvspace}[1]{\origaddvspace{2pt}}
+\small
+\listoftables
+\endgroup
+\clearpage
+
+% ---------- Main Matter (Arabic numerals) ----------
+% Note: \mainmatter is not supported by Tectonic -- using manual Arabic page numbering
+\cleardoublepage
+\pagestyle{fancy}
+\pagenumbering{arabic}
+
+\input{chapters/01_intro}
+\input{chapters/02_literature_review}
+\input{chapters/03_dataset_eda}
+\input{chapters/04_methodology}
+\input{chapters/05_experimental_setup}
+\input{chapters/06_results}
+\input{chapters/07_discussion}
+\input{chapters/08_conclusion}
+
+% ---------- Back Matter ----------
+\clearpage
+
+% \bibliographystyle{ieeetr}
+\input{references}
+
+\end{document}

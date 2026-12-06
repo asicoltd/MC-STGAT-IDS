@@ -1,0 +1,911 @@
+% =============================================================
+% Chapter 6: Results and Comparative Benchmark Analysis
+% =============================================================
+\chapter{Results and Comparative Benchmark Analysis}
+\label{ch:results}
+
+An empirical evaluation across Gotham IoT 2025, NF-ToN-IoT-v3 and NF-BoT-IoT-v3 compares MC-STGAT-IDS against six primary snapshot neural and graph baselines in the benchmark matrices (Tables \ref{tab:gotham_benchmark} to \ref{tab:nfbot_benchmark}), plus the standard classical tabular learners (Random Forest, XGBoost), alternative SSL controls (BYOL) and spatio-temporal ablations in the extended evaluation (Tables \ref{tab:extended_baselines_benchmark} to \ref{tab:phase3_finetuned_performance}). The evaluation covers detection performance, latent representation geometry, controlled validation ablations and feature-level explanations. The baselines are deep neural, spectral/inductive graph neural networks and self-supervised graph intrusion detection. All are evaluated under strictly identical chronological partitions. Anomal-E (2022) is the most recent self-supervised comparator. The more recent spatio-temporal detectors (PPT-GNN and Dai et al.) are discussed in Chapter 2 but are not re-implemented.
+
+Reporting conventions. Unless otherwise stated in a table, all MC-STGAT figures are computed at their validation selected operating point as per configuration: $\tau = 0.4874$ (Gotham single), $\tau = 0.4498$ (Gotham ensemble), $\tau = 0.5404$ (NF-ToN single), $\tau = 0.4804$ (NF-ToN ensemble) and for NF-BoT: $\tau = 0.7697$ (single seed), $\tau = 0.1000$ (high sensitivity ensemble containment point; $\text{FNR}=0.36\%$, $\text{FPR}=50.20\%$, stopping 558/560 attacks), with the validation F1-optimal ensemble threshold recorded at $\tau = 0.7561$ ($\text{FNR}=1.25\%$, $\text{FPR}=26.32\%$; see Table \ref{tab:threshold_provenance}). The snapshot baselines are all evaluated at a fixed $\tau = 0.5$ and were not subjected to an equivalent validation-based operating point search (this is a source of the asymmetry between the columns). Tables \ref{tab:gotham_benchmark} and \ref{tab:nfton_benchmark} each report both a single-seed frozen encoder column and a three-seed ensemble column; where an argument is based on only one of the two, the text will state which. Two caveats apply throughout: all models are scored on the same test sequence units (424, 3,982 and 807, respectively), and each baseline is re-scored from its trained checkpoint on those units rather than on the snapshot-level units; the baselines use their published default operating points and single-seed training. Threshold-dependent FPR/FNR comparisons are therefore purely descriptive; only the ROC-AUC/PR-AUC and matched TPR/matched FPR comparisons can be used to make any comparative claims; see Section \ref{sec:threats_validity}.
+
+\section{Gotham IoT Benchmark: Multi-Stage Kill Chain Detection}
+\label{sec:results_gotham}
+
+The Gotham IoT 2025 dataset looks at the ability of an intrusion detection system to detect a sophisticated, progressive kill chain. The kill chain is a multi-stage attack that progresses through TCP/UDP port scans, Telnet brute force (credential access), Merlin C2 (command and control beaconing), Mirai botnet (multi-vector botnet propagation) and CoAP amplification (reflection flooding).
+
+Table \ref{tab:gotham_benchmark} shows the full comparative performance matrix for all models on the held-out test set (N=424 graph sequences).
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{1.02}
+\setlength{\tabcolsep}{2.0pt}
+\caption{Gotham IoT Kill Chain Benchmark Performance Matrix}
+\label{tab:gotham_benchmark}
+
+\begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash\bfseries}p{2.85cm} *{8}{>{\centering\arraybackslash}X} @{}}
+\toprule
+\textnormal{\textbf{Evaluation Metric}} & \textbf{MLP} & \textbf{GCN} & \shortstack{\textbf{Sup.}\\\textbf{GATv2}} & \shortstack{\textbf{Graph}\\\textbf{SAGE}} & \shortstack{\textbf{E-Graph}\\\scriptsize\textbf{SAGE}} & \shortstack{\textbf{Anomal}\\\textbf{-E}} & \shortstack{\textbf{MC-}\\\textbf{STGAT}\\\scriptsize\textbf{(Single)}} & \shortstack{\textbf{MC-}\\\textbf{STGAT}\\\scriptsize\textbf{(Ens.)}} \\
+\midrule
+Test ROC-AUC $\uparrow$ & 0.9723 & 0.8193 & 0.9977 & \textbf{1.0000} & 0.9996 & 0.9899 & 0.9999 & 0.9999 \\
+Test PR-AUC $\uparrow$ & 0.9605 & 0.7460 & 0.9935 & \textbf{0.9999} & 0.9991 & 0.9861 & 0.9998 & \textbf{0.9999} \\
+Test Binary F1 $\uparrow$ & 0.8796 & 0.3699 & 0.9791 & 0.9916 & 0.9873 & 0.9672 & \textbf{0.9958} & \textbf{0.9958} \\
+False Alarm Rate (FPR) $\downarrow$ & 0.0066 & \textbf{0.0000} & 0.0098 & 0.0033 & 0.0033 & 0.0230 & 0.0033 & 0.0033 \\
+Intrusion Miss Rate (FNR) $\downarrow$ & 0.2017 & 0.7731 & 0.0168 & 0.0084 & 0.0168 & 0.0084 & \textbf{0.0000} & \textbf{0.0000} \\
+Active-Class Macro-F1 $\uparrow$ & 0.3673 & 0.2307 & 0.3495 & 0.3402 & 0.5475 & 0.0822 & \textbf{0.6754} & 0.6444 \\
+3-Seed ROC-AUC (Mean $\pm$ SD) & -- & -- & -- & -- & -- & -- & $0.9999$ & \shortstack{$0.9997$\\\scriptsize$\pm 0.0001$} \\
+3-Seed Macro-F1 (Mean $\pm$ SD) & -- & -- & -- & -- & -- & -- & $0.6754$ & \shortstack{$0.6097$\\\scriptsize$\pm 0.0828$} \\
+\bottomrule
+\end{tabularx}
+
+\vspace{0.3em}
+\parbox{\textwidth}{\footnotesize\textit{Note:} Operating thresholds are $\tau=0.5000$ for baselines, $\tau=0.4874$ for MC-STGAT (Single), and $\tau=0.4498$ for MC-STGAT (Ensemble) (see Section~\ref{subsec:threshold_provenance}). Baseline models were evaluated in a single evaluation run with fixed random seed 42 ($n=1$) following canonical benchmark protocols \cite{sarhan2022standard, caville2022anomal}; multi-seed dispersion metrics (mean $\pm$ SD) were not computed for baselines. The three independent seeds $\{1337, 2024, 7\}$ underlying the MC-STGAT ensemble yield: ROC-AUC $= 0.9997 \pm 0.0001$, Macro-F1 $= 0.6097 \pm 0.0828$, Binary F1 $= 0.9958 \pm 0.0000$, FPR $= 0.0033 \pm 0.0000$, and FNR $= 0.0000 \pm 0.0000$ ($\text{mean} \pm \text{SD}$).}
+\end{table}
+
+\noindent\textbf{Absence of Formal Significance Testing Disclosure:} We explicitly state that the empirical performance gaps between MC-STGAT-IDS and the evaluated baseline architectures are not significance-tested. Formal statistical significance tests (e.g., McNemar's test or paired bootstrap significance tests) were not computed due to the serial autocorrelation of overlapping test sequences; evaluation relies on empirical point estimates, analytical binomial confidence intervals (Section~\ref{sec:statistical_confidence}), and three-seed dispersion bounds ($\text{Mean} \pm \text{SD}$), as formally detailed in the Threats to Validity (Section~\ref{sec:threats_validity}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/redesigned/fig6_1_binary_detection.png}
+\caption{Binary Detection Efficacy and Discrimination Across Benchmarks}
+\label{fig:benchmark_binary_detection}
+\end{figure}
+
+\subsection{Analysis of Kill Chain Detection Performance}
+
+The empirical results on Gotham IoT are very clear in terms of the advantages across the multi-stage kill chain. With respect to breach interception, MC-STGAT-IDS has an intrusion miss rate of $\text{FNR} = 0.0000$ (0 missed attacks out of 119 positive sequences, i.e., it stopped all 119/119 attacks; Figure \ref{fig:benchmark_binary_detection}a). Applying the Rule of Three, the 95\% confidence interval for the true breach probability at the sequence level is $[0.00\%, 2.52\%]$ and the conservative independent episode-level bound is $3/14 \approx 21.43\%$. For comparison, on the same 119 attack sequences, the classical MLP has a miss rate of $\text{FNR} = 0.2017$ (i.e. misses 20.17\% of intrusions), the spectral GCN has a miss rate of $\text{FNR} = 0.7731$ (i.e. misses 77.31\% of intrusions), Supervised GATv2 has a miss rate of $\text{FNR} = 0.0168$ (i.e., misses 1.68\% of intrusions), and E-GraphSAGE has a miss rate of $\text{FNR} = 0.0168$ (i.e., misses 1.68\% of intrusions).
+
+Second, on multi-class threat family attribution, which penalizes architectures that sacrifice subtle reconnaissance or low-volume credential-access stages, MC-STGAT-IDS achieves an ensemble 7-class Macro-F1 of $0.6444$ on the primary test benchmark (Table~\ref{tab:gotham_benchmark}; 5-class active Macro-F1 of $0.8800$, nominal 7-class $0.6286$), above edge-featured E-GraphSAGE ($0.5475$ on the same sequence units, $+17.7\%$ relative), non-contrastive BYOL ($0.6021$ ensemble, $+7.0\%$ relative; single-seed BYOL $0.6127$, $+5.2\%$ relative), GraphSAGE ($0.3402$) and Anomal-E ($0.0822$) on identical sequence units. In the controlled sequence-order ablation evaluated on active test classes (Section~\ref{sec:results_ablations}), MC-STGAT achieves $0.7150$ Active-Class Macro-F1 (+40.7\% relative gain over BYOL\'s active-class score of $0.5083$; Figure~\ref{fig:benchmark_threat_attribution}a). Concurrently, the framework maintains a false alarm rate of $0.33\%$ ($\text{FPR} = 0.0033$, exactly 1 false positive across 305 benign sequences; Figure~\ref{fig:benchmark_threat_attribution}b), preventing alert fatigue in operational SOC deployments.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/redesigned/fig6_2_threat_attribution_fpr.png}
+\caption{Multi-Class Threat Attribution and False Alarm Suppression Across Benchmarks}
+\label{fig:benchmark_threat_attribution}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/redesigned/fig6_2_operational_triad.png}
+\caption{Operational Superiority Triad Across Evaluation Benchmarks}
+\label{fig:operational_superiority_triad}
+\end{figure}
+
+\section{NF-ToN-IoT-v3 Benchmark: Enterprise Core FPR Suppression}
+\label{sec:results_nfton}
+
+The NF-ToN-IoT-v3 dataset is focused on enterprise campus and industrial IoT network environments. In the context of high-throughput enterprise telemetry, alert fatigue is the major operational bottleneck for the Security Operations Center \cite{vielberth2020security}. The sheer volume of false positives (alerts) generated by normal traffic spikes has a detrimental effect on the analyst's ability to focus and respond to actual incidents.
+
+Table \ref{tab:nfton_benchmark} shows the comparative evaluation across all models (N = 3,982 test sequences).
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{1.02}
+\setlength{\tabcolsep}{2.0pt}
+\caption{NF-ToN-IoT-v3 Enterprise Benchmark Performance Matrix}
+\label{tab:nfton_benchmark}
+
+\begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash\bfseries}p{2.85cm} *{8}{>{\centering\arraybackslash}X} @{}}
+\toprule
+\textnormal{\textbf{Evaluation Metric}} & \textbf{MLP} & \textbf{GCN} & \shortstack{\textbf{Sup.}\\\textbf{GATv2}} & \shortstack{\textbf{Graph}\\\textbf{SAGE}} & \shortstack{\textbf{E-Graph}\\\scriptsize\textbf{SAGE}} & \shortstack{\textbf{Anomal}\\\textbf{-E}} & \shortstack{\textbf{MC-}\\\textbf{STGAT}\\\scriptsize\textbf{(Single)}} & \shortstack{\textbf{MC-}\\\textbf{STGAT}\\\scriptsize\textbf{(Ens.)}} \\
+\midrule
+Test ROC-AUC $\uparrow$ & 0.9877 & 0.9881 & 0.9872 & \textbf{0.9909} & 0.9900 & 0.9701 & 0.9873 & 0.9885 \\
+Test PR-AUC $\uparrow$ & 0.9984 & 0.9985 & 0.9984 & \textbf{0.9988} & 0.9987 & 0.9952 & 0.9983 & 0.9985 \\
+Test Binary F1 $\uparrow$ & 0.9771 & 0.9774 & 0.9779 & \textbf{0.9814} & 0.9793 & 0.9727 & 0.9777 & 0.9774 \\
+False Alarm Rate (FPR) $\downarrow$ & 0.1204 & 0.1591 & 0.1591 & 0.1376 & 0.1140 & 0.2581 & 0.1204 & \textbf{0.0731} \\
+Intrusion Miss Rate (FNR) $\downarrow$ & 0.0296 & 0.0242 & 0.0230 & \textbf{0.0191} & 0.0262 & 0.0208 & 0.0284 & 0.0350 \\
+FPR @ 95\% Matched TPR $\downarrow$ & 0.0516 & 0.0495 & 0.0473 & 0.0387 & 0.0409 & 0.0925 & 0.0473 & \textbf{0.0366} \\
+FPR @ 99\% Matched TPR $\downarrow$ & 0.1462 & 0.1419 & 0.1376 & 0.1183 & 0.1226 & 0.2344 & 0.1355 & \textbf{0.1097} \\
+Active-Class Macro-F1 $\uparrow$ & 0.8329 & 0.8234 & 0.8533 & \textbf{0.8849} & 0.8549 & 0.8255 & 0.7458 & 0.7932 \\
+3-Seed ROC-AUC (Mean $\pm$ SD) & -- & -- & -- & -- & -- & -- & $0.9873$ & \shortstack{$0.9870$\\\scriptsize$\pm 0.0011$} \\
+3-Seed Macro-F1 (Mean $\pm$ SD) & -- & -- & -- & -- & -- & -- & $0.7458$ & \shortstack{$0.7954$\\\scriptsize$\pm 0.0384$} \\
+\bottomrule
+\end{tabularx}
+\vspace{0.3em}
+\parbox{\textwidth}{\footnotesize\textit{Note:} Baseline models were evaluated in a single evaluation run with fixed random seed 42 ($n=1$) following canonical benchmark protocols \cite{sarhan2022standard, caville2022anomal}; multi-seed dispersion metrics (mean $\pm$ SD) were not computed for baselines. The MC-STGAT ensemble reports mean $\pm$ SD across three independent seeds $\{1337, 2024, 7\}$. Operating thresholds are $\tau=0.5000$ for baselines, $\tau = 0.5404$ for MC-STGAT (Single), and $\tau = 0.4804$ for MC-STGAT (Ensemble). Complete threshold provenance is documented in Table~\ref{tab:threshold_provenance}.}
+\end{table}
+
+\subsection{False Alarm Mitigation and Threshold Calibration}
+
+In a continuous enterprise network monitoring scenario, the effect of a small difference in the false positive rate is to generate thousands of false alerts every day. Our model looks at 10-second sliding sequence windows sampled at 1-second intervals so that a continuous sensor will generate $N_{\text{windows}} = 86{,}400$ temporal classification decisions per day per segment over a 24-hour period. In a typical enterprise environment, 99\% of traffic is expected to be benign ($p_{\text{attack}} = 0.01$), leaving $86{,}400 \times 0.99 = 85{,}536$ benign windows per day. The daily reduction in false positives is therefore:
+\begin{equation}
+\label{eq:alerts_eliminated}
+\Delta \text{Alerts} = N_{\text{windows}} \times (1 - p_{\text{attack}}) \times (\text{FPR}_{\text{baseline}} - \text{FPR}_{\text{MC-STGAT}})
+\end{equation}
+Substituting Anomal-E's $\text{FPR} = 25.81\%$ and the MC-STGAT ensemble's $\text{FPR} = 7.31\%$ yields $85{,}536 \times (0.2581 - 0.0731) \approx 15{,}824$ false alerts eliminated every 24 hours per monitored segment (amounting to over $158{,}000$ bogus alerts prevented daily across a 10-sensor enterprise deployment), substantially relieving tier-1 SOC analyst triage fatigue. On this benchmark ranking quality is tightly bunched (ROC-AUC 0.9701--0.9909, with Anomal-E lowest at 0.9701 and the remaining models between 0.9872 and 0.9909), so the false-alarm differences reported below at the default $\tau = 0.5$ threshold for baselines (and at the validation-calibrated thresholds for MC-STGAT) reflect where each model's raw score distribution falls relative to its operating cutoff rather than demonstrated discriminatory dominance. To evaluate discrimination parity independent of threshold calibration, Table~\ref{tab:nfton_benchmark} includes matched-TPR operational metrics: at 95\% true positive rate ($\text{TPR} = 0.95$), the MC-STGAT ensemble achieves $\text{FPR} = 3.66\%$, strictly comparable to GraphSAGE ($3.87\%$) and E-GraphSAGE ($4.09\%$) while sharply outperforming Anomal-E ($9.25\%$). At 99\% true positive rate ($\text{TPR} = 0.99$), the MC-STGAT ensemble limits false alarms to $\text{FPR} = 10.97\%$, compared to $11.83\%$ for GraphSAGE, $13.76\%$ for Supervised GATv2, and $23.44\%$ for Anomal-E.
+\begin{enumerate}
+    \item \textbf{Ensemble False Alarm Reduction:} The 3-seed MC-STGAT ensemble reduces false alarms to $7.31\%$ ($\text{FPR} = 0.0731$) at its validation-selected threshold $\tau = 0.4804$, achieving a $71.7\%$ relative false positive reduction compared to the self-supervised baseline Anomal-E ($\text{FPR} = 25.81\%$), and cutting false alarms by more than half compared to supervised GATv2 ($15.91\%$, a $54.1\%$ reduction) and by roughly half compared to GraphSAGE ($13.76\%$, a $46.9\%$ reduction). Single-seed MC-STGAT achieves $12.04\%$ FPR. This false-alarm reduction is not free: on the same benchmark MC-STGAT records the lowest attack-family Macro-F1 of all models ($0.7458$ single-seed, $0.7932$ ensemble, against $0.8234$--$0.8849$ for the primary baselines in Table~\ref{tab:nfton_benchmark}), so the operating point trades fine-grained attribution for alert economy. For a SOC that escalates on binary alerts this trade-off is acceptable; for forensic attribution it is a measurable cost.
+    \item \textbf{Representation Linear Separability:} Phase 2 linear probing (Table~\ref{tab:ssl_representation_diagnostics}) shows that MoCo-pretrained, BYOL-pretrained, and random-frozen spatial encoders are indistinguishable at the snapshot probe level. This is consistent with the ablation in Table~\ref{tab:spatial_encoder_ablation}, and it means that the sequence-level detection gains reported below arise from the integrated spatio-temporal pipeline rather than from an isolated contrastive-pretraining advantage. These are isolated per-family one-vs-benign snapshot probes on frozen spatial representations; they are not directly comparable to the end-to-end sequence model (Chapter~4 \S4.3.4), which reports FNR of $2.84\%$--$3.50\%$ on the full 10-step sequence task, and they do not by themselves establish end-to-end class separability.
+    \item \textbf{Multi-Class Attribution Trade-Off:} While the MC-STGAT ensemble suppresses enterprise false alarms to $7.31\%$ (substantially below the $11.40\%\text{--}25.81\%$ range of primary graph and self-supervised baselines in Table~\ref{tab:nfton_benchmark}), its multi-class Macro-F1 ($0.7932$) is lower than those baselines ($0.8234\text{--}0.8849$), explicitly quantifying the operating-point trade-off between alert suppression and fine-grained attribution.
+\end{enumerate}
+
+\section{NF-BoT-IoT-v3 Benchmark: Volumetric Floods and Dense Highway Bypass}
+\label{sec:results_nfbot}
+
+The NF-BoT-IoT-v3 benchmark is a volumetric DoS/DDoS flood benchmark. These are instantaneous traffic bursts which saturate the bandwidth in sub-second intervals as opposed to progressive kill chains.
+
+Table \ref{tab:nfbot_benchmark} shows the benchmark performance matrix (N = 807 test sequences) for both the vanilla TFT and the Dense Spatio-Temporal Highway.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{1.02}
+\setlength{\tabcolsep}{2.0pt}
+\caption{NF-BoT-IoT-v3 Volumetric Benchmark Performance Matrix}
+\label{tab:nfbot_benchmark}
+
+\begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash\bfseries}p{2.85cm} *{8}{>{\centering\arraybackslash}X} @{}}
+\toprule
+\textnormal{\textbf{Evaluation Metric}} & \textbf{MLP} & \textbf{GCN} & \shortstack{\textbf{Sup.}\\\textbf{GATv2}} & \shortstack{\textbf{Graph}\\\textbf{SAGE}} & \shortstack{\textbf{E-Graph}\\\scriptsize\textbf{SAGE}} & \shortstack{\textbf{Anomal}\\\textbf{-E}} & \shortstack{\textbf{MC-}\\\textbf{STGAT}\\\scriptsize\textbf{(Single)}} & \shortstack{\textbf{MC-}\\\textbf{STGAT}\\\scriptsize\textbf{(Ens.)}} \\
+\midrule
+Test ROC-AUC $\uparrow$ & 0.8636 & \textbf{0.8883} & 0.8763 & 0.8618 & 0.8730 & 0.8454 & 0.7866 & 0.7169 \\
+Test PR-AUC $\uparrow$ & 0.8797 & \textbf{0.9127} & 0.8905 & 0.8853 & 0.8924 & 0.8549 & 0.8384 & 0.7895 \\
+Test Binary F1 $\uparrow$ & 0.8377 & 0.8296 & 0.8371 & 0.8419 & 0.8390 & \textbf{0.9473} & 0.8891 & 0.8986 \\
+False Alarm Rate (FPR) $\downarrow$ & 0.8785 & 0.9312 & 0.8826 & 0.8462 & 0.8704 & \textbf{0.1579} & 0.2874 & 0.5020 \\
+Intrusion Miss Rate (FNR) $\downarrow$ & \textbf{0.0000} & \textbf{0.0000} & \textbf{0.0000} & 0.0018 & \textbf{0.0000} & 0.0375 & 0.0982 & 0.0036 \\
+FNR @ Matched FPR $\le$ 10\% $\downarrow$ & 0.9018 & \textbf{0.8071} & 0.8893 & 0.8929 & 0.8750 & 0.8911 & 0.8946 & 0.8821 \\
+FNR @ Matched FPR $\le$ 20\% $\downarrow$ & \textbf{0.0054} & 0.0232 & 0.0143 & 0.0232 & 0.0196 & 0.7750 & 0.8089 & 0.1321 \\
+Active-Class Macro-F1 $\uparrow$ & 0.5224 & 0.6821 & 0.7035 & 0.5483 & 0.7122 & \textbf{0.8276} & 0.6454 & 0.6013 \\
+3-Seed ROC-AUC (Mean $\pm$ SD)\textsuperscript{\textdagger} & -- & -- & -- & -- & -- & -- & $0.7866$ & \shortstack{$0.7930$\\\scriptsize$\pm 0.0320$} \\
+3-Seed Macro-F1 (Mean $\pm$ SD)\textsuperscript{\textdagger} & -- & -- & -- & -- & -- & -- & $0.6454$ & \shortstack{$0.5446$\\\scriptsize$\pm 0.0324$} \\
+\bottomrule
+\end{tabularx}
+
+\vspace{0.3em}
+\parbox{\textwidth}{\footnotesize\textsuperscript{\textdagger}\textit{Note on NF-BoT Threshold Provenance, Matched Operating Points, and Multi-Class Discrepancy:} \textit{Important:} The 3-seed dispersion rows at the bottom of this table report the frozen \emph{vanilla TFT} ensemble (no Dense Highway), provided for reference; they do NOT correspond to the Dense Highway ensemble reported in the primary rows. Baseline models were evaluated in a single evaluation run with fixed random seed 42 ($n=1$) following canonical benchmark protocols \cite{sarhan2022standard, caville2022anomal}. \textbf{Matched-Operating-Point Parity:} To provide a threshold-independent comparison, rows 7--8 report FNR at matched false alarm rates ($\text{FPR} \le 10\%$ and $\text{FPR} \le 20\%$). At $\text{FPR} \le 10\%$, all models exhibit high miss rates ($80.7\%\text{--}90.2\%$). At $\text{FPR} \le 20\%$, supervised snapshot baselines achieve FNR $< 2.5\%$ (MLP $0.54\%$, GATv2 $1.43\%$), whereas the MC-STGAT ensemble achieves $13.21\%$ FNR (substantially lower than self-supervised Anomal-E's $77.50\%$). \textbf{Operating Thresholds:} The primary MC-STGAT Ensemble column reports the operational high-sensitivity containment threshold at $\tau = 0.100$ ($\text{FNR} = 0.36\%$, $\text{FPR} = 50.20\%$, stopping 558 of 560 attacks); the validation F1-optimal ensemble operating point is documented at $\tau = 0.7561$ (Table~\ref{tab:threshold_provenance}), which yields $\text{FNR} = 1.25\%$ and $\text{FPR} = 26.32\%$ ($\text{Binary F1} = 0.9389$, $\text{Macro-F1} = 0.5518$). The single-seed Dense Highway uses validation threshold $\tau = 0.7697 \approx 0.770$ ($\text{FNR} = 9.82\%$, $\text{FPR} = 28.74\%$). \textbf{Multi-Class Headline Reconciliation:} The reported $0.6013$ headline Macro-F1 reflects the unconstrained softmax argmax ($\text{argmax}_c p_c$) across all 5 classes. Under the binary tripwire containment threshold $\tau = 0.100$, predictions are gated positive, and due to dominant Reconnaissance support ($516/560 = 92.1\%$ of attacks), the gated multi-class head collapses to Reconnaissance, producing per-class F1 values of Benign: 0.0000, Recon: 0.7779, DoS: 0.0500, DDoS: 0.0000, and Theft: 0.0000 (arithmetic mean $0.1656$; see Table~\ref{tab:main_model_classwise_breakdown}).}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/redesigned/fig6_4_dense_highway.png}
+\caption{Dense Spatio-Temporal Highway Ablation on NF-BoT-IoT-v3}
+\label{fig:dense_highway_ablation_comparison}
+\end{figure}
+
+\subsection{Resolving the Temporal Low-Pass Filtering Failure Mode}
+
+The NF-BoT-IoT-v3 benchmark reveals a vital theoretical insight regarding temporal sequence architectures in network intrusion detection:
+\begin{enumerate}
+    \item \textbf{Matched-Operating-Point Evaluation:} In order to remove any bias due to threshold selection, the models are evaluated at a fixed false alarm rate. As shown in Table~\ref{tab:nfbot_benchmark}, when the false alarm rate is tightly constrained to $\text{FPR} \le 10\%$, all architectures suffer from very high miss rates ($\text{FNR} = 80.71\%\text{--}90.18\%$), which is a direct result of the tight score overlap between high-rate benign background traffic and the scanning/flood flows in this dataset. When the operational boundary is relaxed to $\text{FPR} \le 20\%$, however, the differences between the architectures become clear: the supervised snapshot baselines all achieve low miss rates ($\text{FNR} = 0.54\%$ for MLP, $1.43\%$ for Supervised GATv2, and $1.96\%$ for E-GraphSAGE), whereas self-supervised Anomal-E plateaus at $\text{FNR} = 77.50\%$. MC-STGAT-IDS (Ensemble) recovers to $\text{FNR} = 13.21\%$, demonstrating that multi-scale skip routing significantly reduces the miss rate under a matched false alarm budget compared to pure self-supervised snapshot architectures.
+    \item \textbf{The Temporal Smoothing Dilemma:} Standard recurrent or self-attention networks are inherently temporal low-pass filters. When presented with an instantaneous volumetric flood, averaging across the 10-step temporal window damps out the burst signal, and vanilla TFT suffers from a high $30.54\%$ false negative rate (171 intrusions missed out of 560).
+    \item \textbf{Dense Highway Mitigation and Operating Point Selection:} The Dense Spatio-Temporal Highway (which creates multi-scale skip conduits ($h_{\text{snap}}, h_{\text{max}}, h_{\text{mean}}, h_{\text{vel}}$) from the GAT spatial embeddings directly to the GRN mixer) effectively bypasses temporal smoothing:
+    \begin{itemize}
+        \item Validation F1-optimal operating point ($\tau = 0.7561$): At the validation-selected threshold (Table~\ref{tab:threshold_provenance}), the ensemble achieves $\text{Binary F1} = 0.9389$, $\text{Macro-F1} = 0.5518$, $\text{FNR} = 1.25\%$ (only 7 misses out of 560), and limits the false alarm rate to $\text{FPR} = 26.32\%$ (65/247 false positives).
+        \item High-sensitivity containment mode ($\tau = 0.1000$): In high-sensitivity containment mode (security-critical containment mode), the ensemble has an FNR of just $0.36\%$ ($\text{FNR} = 0.0036$), i.e., only 2 misses across the entire test partition ($\text{TP} = 558, \text{FN} = 2$; Clopper-Pearson 95\% CI: $[0.04\%, 1.28\%]$). This is an operating-point choice for breach prevention. The ensemble's ROC-AUC ($0.7169$) is lower than that of the single model ($0.7866$), and the $0.36\%$ miss rate is paid for with a $50.20\%$ false alarm rate (124/247 benign sequences flagged).
+    \end{itemize}
+    \item \textbf{Multi-Class Attribution Collapse under Flood Saturation:} Under the high-sensitivity containment threshold ($\tau = 0.100$), the binary tripwire forces essentially all sequences into the positive decision path. Given that Reconnaissance scanning makes up 516 of the 560 attack sequences ($92.1\%$ attack support), the multi-class head collapses onto the dominant attack profile, resulting in zero recall on Benign, DDoS, and Data Theft and an effective gated Macro-F1 of $0.1656$ (Table~\ref{tab:main_model_classwise_breakdown}). Unconstrained softmax argmax attribution, on the other hand, achieves a Macro-F1 of $0.6013$. This demonstrates the system functioning as a pure binary tripwire under extreme volumetric flood saturation where multi-class attribution is lost.
+    \item \textbf{Operational Trade-Off vs.\ Static Snapshot Baselines:} The Dense Highway mitigates the catastrophic temporal smoothing of vanilla TFT ($30.54\% \to 1.25\%$ FNR at $\tau = 0.7561$); its rank discrimination ($\text{ROC-AUC} = 0.7169\text{--}0.7866$), however, remains below that of the static snapshot GNN baselines ($\text{ROC} = 0.862\text{--}0.888$). NF-BoT is therefore a regime where temporal sequence models do not outperform static snapshots. Routing high-volume flood alerts to a static snapshot model provides superior threshold-independent discrimination.
+\end{enumerate}
+
+\section{Comparative Evaluation Against Tabular Baselines and Recurrent Ablation}
+\label{sec:results_tabular_temporal_baselines}
+
+In order to directly assess the performance of MC-STGAT-IDS against a range of competitive tabular gradient boosting architectures and to cleanly isolate the effect of our self-supervised and temporal fusion design, Table \ref{tab:extended_baselines_benchmark} shows the comparative evaluation of Random Forest, XGBoost, a purely spatio-temporal baseline without any self-supervised pretraining (Supervised GATv2 + 2-Layer GRU) and a recurrent temporal head ablation (Frozen MoCo + 2-Layer GRU with no Variable Selection Networks or Dense Highway layers) across all three benchmarks. The evaluation is performed under strictly identical chronological test sequence units (N = 424, 3{,}982 and 807).
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{1.02}
+\setlength{\tabcolsep}{2.0pt}
+\caption{Comparative Performance Matrix of Tabular and Recurrent Baselines}
+\label{tab:extended_baselines_benchmark}
+\begin{tabularx}{\textwidth}{@{} >{\bfseries}p{2.4cm} >{\raggedright\arraybackslash}p{3.35cm} *{6}{>{\centering\arraybackslash}X} @{}}
+\toprule
+\textbf{Benchmark} & \textbf{Evaluated Model} & \shortstack{\textbf{ROC-}\\\textbf{AUC} $\uparrow$} & \shortstack{\textbf{PR-}\\\textbf{AUC} $\uparrow$} & \shortstack{\textbf{Binary}\\\textbf{F1} $\uparrow$} & \textbf{FPR} $\downarrow$ & \textbf{FNR} $\downarrow$ & \shortstack{\textbf{Macro-}\\\textbf{F1} $\uparrow$} \\
+\midrule
+\multirow{6}{*}{\textbf{Gotham IoT}} 
+& Random Forest & 0.9935 & 0.9710 & 0.9669 & 0.0197 & 0.0168 & 0.4398 \\
+& XGBoost & 0.9952 & 0.9853 & 0.9710 & 0.0164 & 0.0168 & 0.4631 \\
+& Supervised GATv2 + GRU (No SSL) & 0.9995 & 0.9988 & 0.9915 & \textbf{0.0000} & 0.0168 & 0.4729 \\
+& Frozen MoCo + GRU (No Highway/VSN) & \textbf{1.0000} & \textbf{1.0000} & 0.9915 & \textbf{0.0000} & 0.0168 & 0.5125 \\
+& \textbf{MC-STGAT-IDS (Ours, Single Seed)} & 0.9999 & 0.9998 & 0.9958 & 0.0033 & \textbf{0.0000} & \textbf{0.6754} \\
+& \textbf{MC-STGAT-IDS (Ours, 3-Seed Ensemble)} & 0.9999 & 0.9999 & \textbf{0.9958} & 0.0033 & \textbf{0.0000} & 0.6444 \\
+\midrule
+\multirow{6}{*}{\textbf{NF-ToN-IoT-v3}} 
+& Random Forest & 0.9888 & 0.9984 & \textbf{0.9802} & 0.1484 & \textbf{0.0199} & \textbf{0.8961} \\
+& XGBoost & \textbf{0.9893} & \textbf{0.9986} & 0.9773 & 0.1871 & 0.0208 & 0.8853 \\
+& Supervised GATv2 + GRU (No SSL) & 0.9881 & 0.9985 & 0.9656 & \textbf{0.0280} & 0.0631 & 0.8556 \\
+& Frozen MoCo + GRU (No Highway/VSN) & 0.9888 & \textbf{0.9986} & 0.9806 & 0.1312 & 0.0213 & 0.8645 \\
+& \textbf{MC-STGAT-IDS (Ours, Single Seed)} & 0.9873 & 0.9983 & 0.9777 & 0.1204 & 0.0284 & 0.7458 \\
+& \textbf{MC-STGAT-IDS (Ours, 3-Seed Ensemble)} & 0.9885 & 0.9985 & 0.9774 & 0.0731 & 0.0350 & 0.7932 \\
+\midrule
+\multirow{6}{*}{\textbf{NF-BoT-IoT-v3}} 
+& Random Forest & 0.7686 & 0.8575 & 0.6716 & 0.2874 & 0.4304 & \textbf{0.7398} \\
+& XGBoost & 0.7370 & 0.8352 & 0.6625 & 0.3320 & 0.4321 & 0.7383 \\
+& Supervised GATv2 + GRU (No SSL) & \textbf{0.8425} & \textbf{0.8661} & 0.3183 & \textbf{0.1498} & 0.7982 & 0.6215 \\
+& Frozen MoCo + GRU (No Highway/VSN) & 0.5986 & 0.7189 & 0.8825 & 0.5830 & 0.0071 & 0.7257 \\
+& \textbf{MC-STGAT-IDS (Ours, Single Seed)} & 0.7866 & 0.8384 & 0.8891 & 0.2874 & 0.0982 & 0.6454 \\
+& \textbf{MC-STGAT-IDS (Ours, 3-Seed Ensemble)} & 0.7169 & 0.7895 & \textbf{0.8986} & 0.5020 & \textbf{0.0036} & 0.6013 \\
+\bottomrule
+\end{tabularx}
+\vspace{0.3em}
+\parbox{\textwidth}{\footnotesize\textit{Note:} Both single-seed and 3-seed ensemble configurations of MC-STGAT-IDS are reported across all benchmarks for complete transparency. Baselines use canonical threshold $\tau = 0.500$. For MC-STGAT-IDS, validation-calibrated operating thresholds are applied: Gotham ($\tau = 0.4874$ single seed, $\tau = 0.4498$ ensemble), NF-ToN ($\tau = 0.5404$ single seed, $\tau = 0.4804$ ensemble; Macro-F1 shows test-seed mean $0.7954 \pm 0.0384$ and ensemble voting $0.7932$), and NF-BoT ($\tau = 0.7697$ single seed, and $\tau = 0.1000$ high-sensitivity ensemble yielding $\text{FNR}=0.0036$ and $\text{FPR}=0.5020$, with the validation F1-optimal ensemble threshold at $\tau = 0.7561$ yielding $\text{FNR}=0.0125$ and $\text{FPR}=0.2632$; see Table~\ref{tab:threshold_provenance}). \textit{Aggregation consistency:} The MC-STGAT-IDS ensemble row in this table reports ensemble-voting aggregation across seeds \{1337, 2024, 7\} consistently across all three benchmarks, directly matching the primary benchmark rows in Tables~\ref{tab:gotham_benchmark}--\ref{tab:nfbot_benchmark}; multi-seed dispersion metrics are documented in the respective primary tables.}
+\end{table}
+
+The empirical findings from Table \ref{tab:extended_baselines_benchmark} provide key comparative insights:
+\begin{itemize}
+    \item \textbf{Gotham Multi-Stage Kill Chains:} Random Forest and XGBoost achieve high binary discrimination ($\text{ROC-AUC} \ge 0.9935$), but miss two subtle attack stages ($\text{FNR} = 0.0168$) and yield Macro-F1 scores of $0.4398$ and $0.4631$ respectively. The Supervised GATv2 + GRU baseline improves binary separation ($\text{ROC} = 0.9995$, $\text{Binary F1} = 0.9915$), yet misses the same two intrusion sequences and reaches a Macro-F1 of $0.4729$. The Frozen MoCo + GRU ablation achieves $\text{ROC} = 1.0000$ through pre-computed linear separability, but also misses two sequences ($\text{FNR} = 0.0168$) with a Macro-F1 of $0.5125$. In contrast, MC-STGAT-IDS intercepts all 119 attack sequences ($\text{FNR} = 0.0000$) and attains higher multi-class attribution ($0.6444$ ensemble 7-class at $\tau=0.4874$; $0.8800$ on active classes; $0.7150$ in sequence ablations), showing that multi-stage tracking benefits from joint feature selection and sequence modeling.
+    \item \textbf{NF-ToN Campus Core:} Tabular tree ensembles record the highest multi-class Macro-F1 on stationary NetFlow ($0.8961$ for Random Forest; $0.8853$ for XGBoost), exceeding Supervised GATv2 + GRU ($0.8556$), Frozen MoCo + GRU ($0.8645$), and MC-STGAT-IDS ($0.7932$ ensemble voting, $0.7954 \pm 0.0384$ test-seed mean). However, tabular models generate substantial false alarm rates ($14.84\%$ for Random Forest; $18.71\%$ for XGBoost), whereas the 3-seed MC-STGAT-IDS ensemble limits false alarms to $7.31\%$ at $\tau = 0.4804$ ($12.04\%$ for single seed). While Supervised GATv2 + GRU maintains a lower false positive rate ($2.80\%$), its miss rate increases to $6.31\%$, compared to $3.50\%$ for MC-STGAT-IDS.
+    \item \textbf{NF-BoT Volumetric Floods:} Under volumetric flood saturation, tabular models exhibit high miss rates ($\text{FNR} = 43.04\%$ for Random Forest; $43.21\%$ for XGBoost, representing over 240 missed sequences). The Supervised GATv2 + GRU baseline achieves high rank discrimination ($\text{ROC} = 0.8425$) but misclassifies 447 attack sequences under standard thresholding ($\text{FNR} = 79.82\%$). While the Frozen MoCo + GRU ablation intercepts floods ($\text{FNR} = 0.0071$), it incurs a $58.30\%$ false alarm rate and low discrimination ($\text{ROC} = 0.5986$). Incorporating the Dense Highway allows MC-STGAT-IDS to reach $\text{Binary F1} = 0.8891$ (single seed) and a miss rate of $0.0036$ (3-seed ensemble), counteracting temporal score dilution during volumetric surges.
+\end{itemize}
+
+\section{Phase 2 Self-Supervised Representation Diagnostics}
+\label{sec:results_ssl_diagnostics}
+
+To check the quality of representation prior to doing any downstream sequence modeling, we evaluate the spatial GAT encoder trained under MoCo v2 and BYOL using alignment and uniformity \cite{wang2020understanding} as well as a frozen linear probe classification.
+
+Table \ref{tab:ssl_representation_diagnostics} shows the diagnostic measurements across all three datasets (D = 128).
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Phase 2 Self-Supervised Representation Diagnostics}
+\label{tab:ssl_representation_diagnostics}
+\begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash\bfseries}p{4.2cm} *{6}{>{\centering\arraybackslash}X} @{}}
+\toprule
+\textbf{Representation Diagnostic} & \textbf{Gotham (BYOL)} & \textbf{Gotham (MoCo)} & \textbf{NF-ToN (BYOL)} & \textbf{NF-ToN (MoCo)} & \textbf{NF-BoT (BYOL)} & \textbf{NF-BoT (MoCo)} \\
+\midrule
+\textbf{Pretrain Best Epoch}\textsuperscript{\textdagger} & 40 & 50 & 40 & 30 & 55 & 15 \\
+\textbf{Linear Probe Test ROC-AUC $\uparrow$} & 0.9932 & 0.9948 & 0.9824 & 0.9828 & 0.8818 & 0.9114 \\
+\textbf{Linear Probe Test PR-AUC $\uparrow$} & 0.9797 & 0.9875 & 0.9976 & 0.9976 & 0.8938 & 0.9240 \\
+\textbf{Linear Probe Binary F1 $\uparrow$} & 0.9659 & 0.9711 & 0.9579 & 0.9525 & 0.4454 & 0.4375 \\
+\textbf{False Alarm Rate (FPR) $\downarrow$} & 0.0248 & 0.0223 & 0.0259 & 0.0227 & 0.0831 & 0.0536 \\
+\textbf{Intrusion Miss Rate (FNR) $\downarrow$} & 0.0160 & 0.0107 & 0.0773 & 0.0877 & 0.7014 & 0.7123 \\
+\textbf{Linear Probe Macro-F1 $\uparrow$}\textsuperscript{*} & 0.9748 & 0.9787 & 0.8662 & 0.8534 & 0.5014 & 0.5021 \\
+\textbf{Linear Probe Weighted F1 $\uparrow$} & 0.9781 & 0.9815 & 0.9350 & 0.9277 & 0.4833 & 0.4812 \\
+\textbf{Stable Rank ($r_{\text{s}}$) $\uparrow$} & 1.74 & 2.47 & 1.71 & 1.30 & 2.14 & 2.78 \\
+\textbf{Mean Latent Cosine Sim $\downarrow$} & 0.470 & 0.568 & 0.538 & 0.587 & 0.462 & 0.440 \\
+\bottomrule
+\end{tabularx}
+\vspace{0.3em}
+\parbox{\textwidth}{\footnotesize\textit{Note:} Reports linear probe metrics on frozen $D=128$ spatial representations and geometric diagnostics (SVD stable rank $r_{\text{s}}$ and mean cosine similarity) across benchmarks. Probes are trained with logistic regression ($L_2$ regularization, $C=1.0$) on spatial GAT embeddings extracted from frozen checkpoints. Representation geometry is characterized via SVD stable rank $r_s = \|\mathbf{Z}\|_F^2 / \|\mathbf{Z}\|_2^2$ and mean pairwise cosine similarity. \textsuperscript{\textdagger}\textit{Training Budget:} Self-supervised pretraining was budgeted for up to 50 epochs with early stopping (the 55-epoch checkpoint for BYOL on NF-BoT was an exploratory extension beyond the nominal 50-epoch cutoff). \textsuperscript{*}\textit{Probe Disambiguation:} The Linear Probe Macro-F1 reported in this table ($0.9787$ for Gotham MoCo) represents independent one-versus-benign Family Probes, and is strictly distinguished from the joint multi-class softmax probe ($0.5103$ / $0.2965$ in Section~\ref{subsec:moco_vs_byol}) and the 7-class end-to-end sequence model ($0.6754$ in Table~\ref{tab:gotham_benchmark}).}
+\end{table}
+
+\subsection{Contrastive MoCo vs. Non-Contrastive BYOL}
+\label{subsec:moco_vs_byol}
+
+The geometry of the learned embeddings is not in any way uniformly better for MoCo. Two of the observations in Table \ref{tab:ssl_representation_diagnostics} actually work against the intended story: the mean latent cosine similarity is higher for MoCo than for BYOL on Gotham (0.568 vs 0.470) and NF-ToN (0.587 vs 0.538), which suggests less isotropic embeddings rather than more uniform dispersion; and the SVD stable rank is only 1.30-2.78 out of 128 dimensions for both objectives, meaning that in neither case do we escape near dimensional collapse. What the data do support is that MoCo gives equal or higher frozen linear probe ROC-AUC and PR-AUC on all the benchmarks (PR-AUC is strictly higher on Gotham and NF-BoT and equal on NF-ToN at 0.9976; Table \ref{tab:ssl_representation_diagnostics}) despite the very low stable rank.
+
+\noindent\textbf{Disambiguation of Linear Probing Protocols:} To prevent methodological confusion across the thesis, we formally distinguish the four distinct probe evaluations:
+\begin{enumerate}
+\item Per-Family One-vs-Benign Probe (Table \ref{tab:ssl_representation_diagnostics}, Macro-F1 = 0.9787): Independent binary linear probes trained to separate each specific attack family from benign traffic in isolation. As each head is trained on a balanced dataset to perform a standalone 1-vs-1 detection task, the macro average across the families is quite high (0.9787 on Gotham). \item Joint Multi-Class Softmax Terminal Probe (Section \ref{subsec:moco_vs_byol}, Macro-F1 = 0.5103): A single linear readout trained jointly across all classes on the terminal snapshot embeddings (t=10). When evaluated across all snapshots in the sequence, it plummets to 0.2965. \item Spatial GAT Snapshot Ablation (Table \ref{tab:ablation_component_summary}, Active Macro-F1 = 0.6128): The full spatial GAT encoder (L=1) with edge-attribute concatenation across active test classes only under balanced validation thresholding. \item Spatial Encoder Objective Ablation (Table \ref{tab:spatial_encoder_ablation}, Macro-F1 = 0.1056): Evaluates the frozen encoders with unweighted multi-class linear probes across all 7 evaluation classes (including the zero-support test classes of UDP Port Scan and CoAP Amplification without any threshold calibration), where the macro F1 is heavily depressed by the dominant majority classes.
+\end{enumerate}
+
+MoCo-pretrained embeddings lead to higher downstream frozen linear probe ROC-AUC and PR-AUC on Gotham and NF-BoT; on NF-ToN the order is reversed for binary F1, Macro-F1 and FNR (Table \ref{tab:ssl_representation_diagnostics}), showing the advantage is not consistent across all the benchmarks. As can be seen in the random encoder ablation in Table \ref{tab:spatial_encoder_ablation}, an untrained, randomly initialized GAT encoder achieves similar levels of linear probe discrimination, indicating that the inductive bias of the spatial graph message passing architecture provides a significant amount of latent separability even prior to contrastive pretraining. Under end-to-end fine-tuning, the relative advantage is regime-dependent: on the sparse Gotham kill-chain benchmark, unfreezing the spatial encoder actually hurts both models due to the class imbalance (MoCo goes from 0.6754 to 0.4930; BYOL from 0.6127 to 0.5995, with BYOL in fact maintaining a higher minority class Macro-F1 under joint optimization), whereas on the high-density enterprise traffic, the fine-tuning does improve both architectures (Table \ref{tab:phase3_finetuned_performance}).
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/redesigned/fig6_5_moco_vs_byol.png}
+\caption{MoCo v2 vs. BYOL Pretraining Comparison}
+\label{fig:moco_vs_byol_showdown}
+\end{figure}
+
+\section{Phase 3 End-to-End Fine-Tuning Performance}
+\label{sec:results_finetuning}
+
+In Phase 3, the pretrained spatial GAT encoder is coupled with the Temporal Fusion Transformer and trained end-to-end. We consider two fine-tuning regimes: (1) Frozen Encoder (GAT weights are locked) and (2) Full Fine-Tuning (GAT is unfrozen and fine-tuned jointly with the TFT backbone).
+
+Table \ref{tab:phase3_finetuned_performance} shows the fine-tuning metrics for all six configurations.
+
+\begin{table}[!htbp]
+\centering
+\footnotesize
+\caption{Phase 3 End-to-End Fine-Tuned Performance Across Architectures}
+\label{tab:phase3_finetuned_performance}
+\begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash\bfseries}p{4.2cm} *{6}{>{\centering\arraybackslash}X} @{}}
+\toprule
+\textbf{Fine-Tuning Metric} & \textbf{Gotham (MoCo)} & \textbf{Gotham (BYOL)} & \textbf{NF-BoT (MoCo)} & \textbf{NF-BoT (BYOL)} & \textbf{NF-ToN (MoCo)} & \textbf{NF-ToN (BYOL)} \\
+\midrule
+\textbf{Optimal Checkpoint Epoch} & 17 & 24 & 47 & 23 & 70 & 72 \\
+\textbf{Test ROC-AUC $\uparrow$} & 0.9987 & 0.9964 & 0.7550 & 0.7421 & 0.9912 & 0.9889 \\
+\textbf{Test PR-AUC $\uparrow$} & 0.9960 & 0.9881 & 0.8139 & 0.8047 & 0.9989 & 0.9985 \\
+\textbf{Test Binary F1 Score $\uparrow$} & 0.9833 & 0.9791 & 0.7673 & 0.7667 & 0.9814 & 0.9777 \\
+\textbf{False Alarm Rate (FPR) $\downarrow$} & 0.0098 & 0.0098 & 0.2955 & 0.3117 & 0.0882 & 0.0731 \\
+\textbf{Intrusion Miss Rate (FNR) $\downarrow$} & 0.0084 & 0.0168 & 0.2964 & 0.2929 & 0.0253 & 0.0344 \\
+\textbf{Test Macro-F1 $\uparrow$} & 0.4930 & 0.5995 & 0.5225 & 0.4823 & 0.7950 & 0.8186 \\
+\textbf{Test Weighted F1 $\uparrow$} & 0.9710 & 0.9815 & 0.5683 & 0.7917 & 0.9431 & 0.9452 \\
+\bottomrule
+\end{tabularx}
+\vspace{0.3em}
+\parbox{\textwidth}{\footnotesize\textit{Note:} Reports full joint fine-tuning metrics where spatial GAT encoder weights are unfrozen and trained jointly with the TFT backbone. Both self-supervised pretraining and downstream fine-tuning used early stopping with a nominal 50-epoch budget (fine-tuning for NF-ToN used an extended budget of up to 75 epochs due to delayed convergence on the 3,982-sequence partition); the optimal checkpoint epochs are reported in the first row. Operating thresholds are validation-calibrated: $\tau = 0.8488$ for Gotham, $\tau = 0.7487$ for NF-BoT, and $\tau = 0.4469$ for NF-ToN (documented in Table~\ref{tab:threshold_provenance}). Single deterministic evaluation run ($n=1$, random seed 42) per configuration.}
+\end{table}
+
+\subsection{Frozen vs. Fine-Tuned Trade-Offs}
+
+The experimental comparison reveals concrete architectural guidance:
+\begin{itemize}\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}\setlength{\topsep}{1pt}
+\item Gotham IoT (Preserving Rare Kill Chain Classes): Under full end-to-end fine-tuning, the spatial encoder is very aggressive in adapting to the dominant traffic and, as a result, Macro-F1 drops (0.6754 -> 0.4930). For the multi-stage kill chains with a very skewed class distribution, freezing the contrastive GAT encoder is actually better than unfreezing it (again, this is consistent with the catastrophic forgetting of the minority reconnaissance stages). Fine-tuning does, however, change the batch size and the optimisation dynamics, and no partial unfreezing or layer-wise learning rate control was attempted to try and isolate the cause. \item NF-ToN-IoT-v3 (Enterprise Optimization): On the other hand, for the high-density enterprise traffic, fine-tuning leads to an improvement in Binary F1 to 0.9814 and ROC-AUC to 0.9912, which confirms that the large volume of enterprise telemetry is sufficient to regularise the joint end-to-end optimization.
+\end{itemize}
+
+\subsection{Operational Intrusion Decision Matrices and Threat Family Confusion Profiles}
+\label{subsec:confusion_profiles}
+
+To assess operational reliability in an enterprise context, we look at the performance in two complementary analytical dimensions: (1) the end-to-end binary intrusion decision matrices for the proposed sequence architecture (L=10) and (2) the fine-grained multi-class representation diagnostics for the spatial contrastive encoder (L=1).
+
+\subsubsection{Main MC-STGAT-IDS Operational Decision Matrices}
+
+Figure \ref{fig:mcstgat_main_confusion_matrices} shows the operational test confusion matrices for the proposed MC-STGAT-IDS framework, tested over 10-step temporal sequences (L=10) on all three benchmark environments. Each cell gives the actual number of test sequences as well as the row-normalized operational decision percentage:
+\begin{itemize}\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}\setlength{\topsep}{1pt}
+    \item \textbf{Gotham IoT 2025 ($N = 424$ sequences):} MC-STGAT-IDS achieves complete breach interception ($\text{FNR} = 0.0000$, stopping all 119 out of 119 attack sequences), with only 1 false positive across the 305 benign telemetry sequences ($\text{FPR} = 0.0033$, specificity $99.67\%$). This results in a near-perfect Binary F1 of $0.9958$. Over the full test partition, the system records an empirical FPR of $0.33\%$ (exactly 1 false positive out of 305 benign sequences), achieving complete attack interception with near-zero false alarms.
+    \item \textbf{NF-ToN-IoT-v3 ($N = 3{,}982$ sequences):} Under dense multi-host enterprise traffic, MC-STGAT-IDS keeps the FPR low at $7.31\%$ ($\text{FPR} = 0.0731$, 431/465 benign correctly passed), achieving a lower FPR than all snapshot baselines in Table~\ref{tab:nfton_benchmark} (the supervised spatio-temporal baseline Supervised GATv2+GRU attains an FPR of $2.80\%$ at the expense of a higher $6.31\%$ miss rate, as shown in Table~\ref{tab:extended_baselines_benchmark}). The system captures 3,394 positive intrusions under binary ensemble voting ($\text{FNR} = 0.0350$, Binary F1 $0.9774$) and 3,446 intrusions under multi-class attribution ($97.98\%$ recall).
+    \item \textbf{NF-BoT-IoT-v3 ($N = 807$ sequences):} Under instantaneous flood saturation, the Dense Spatio-Temporal Highway bypass prevents the catastrophic temporal smoothing that occurs with vanilla TFT ($30.54\%$ miss rate), intercepting 558 out of 560 attacks ($\text{FNR} = 0.0036$, sensitivity $99.64\%$, Binary F1 $0.8986$).
+\end{itemize}
+
+\begin{figure}[!htbp]
+\centering
+\vspace{-4pt}
+\includegraphics[width=0.68\textwidth]{figures/redesigned/fig6_6_confusion_matrices.png}
+\caption{Operational Intrusion Detection Decision Matrices}
+\label{fig:mcstgat_main_confusion_matrices}
+\vspace{-4pt}
+\end{figure}
+
+To inspect granular detection performance across distinct threat categories, Figure~\ref{fig:mcstgat_main_classwise_attribution} and Table~\ref{tab:main_model_classwise_breakdown} report the classwise sequence attribution breakdown for the proposed MC-STGAT-IDS architecture ($L = 10$):
+\begin{enumerate}\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}\setlength{\topsep}{1pt}
+    \item \textbf{Gotham IoT 2025 (100\% Interception):} All 119 attack sequences are intercepted with zero misses across all active threat categories: Merlin family ($48/48$, comprising $43$ C\&C and $5$ TCP Flood sequences), Mirai Botnet ($59/59$, comprising $58$ C\&C and $1$ GRE sequence), Port Scanning ($9/9$), and Telnet Brute Force ($3/3$). UDP Port Scan and CoAP Amplification have zero test sequence instances ($N=0$) as the isolated scanning snapshots did not meet the multi-step continuous sequence window requirement. Meanwhile, $304$ of the $305$ benign normal sequences are preserved ($99.67\%$ specificity).
+    \item \textbf{NF-BoT-IoT-v3 (Volumetric Highway Mitigation):} The Dense Highway bypass captures $100\%$ of DoS ($19/19$), DDoS ($18/18$), and Data Theft sequences ($7/7$) and stops $514$ of $516$ Reconnaissance sequences ($99.61\%$). In aggregate, $558$ of $560$ volumetric attack bursts are stopped ($\text{FNR} = 0.36\%$), at the cost of an elevated $50.20\%$ false alarm rate ($124/247$ benign sequences incorrectly classified, specificity $49.80\%$) at $\tau = 0.100$, directly reflecting the sensitivity--false alarm trade-off under flood saturation.
+    \item \textbf{NF-ToN-IoT-v3 (Enterprise Threat Vector Attainment and Minority Limitations):} High-confidence discrimination is achieved for all major enterprise attacks: Password ($610/610, F_1 = 0.9967$), XSS ($334/334, F_1 = 0.9882$), DDoS ($529/529, F_1 = 1.0000$), DoS ($378/378, F_1 = 1.0000$), Backdoor ($1{,}163/1{,}167, F_1 = 0.9931$), and Injection ($135/135, F_1 = 0.9120$). Fine-grained multi-class attribution, however, highlights clear operational boundaries on ultra-sparse minority classes:
+    \begin{itemize}\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}
+        \item \textit{Man-in-the-Middle (MITM, $N = 18$):} Binary triage intercepts $83.33\%$ ($15/18$) of MITM attack sequences. Multi-class attribution gives Precision $0.4545$, Recall $0.2778$, and $F_1 = 0.3448$. The temporal aggregator frequently assigns ARP-spoofing and session-hijacking packets to benign or generic scanning profiles because they are temporally interleaved with legitimate server telemetry over 10-step sequence windows.
+        \item \textit{Ransomware ($N = 24$):} Binary detection intercepts $79.17\%$ ($19/24$) of ransomware sequences. Multi-class attribution gives Precision $1.0000$, Recall $0.2500$, and $F_1 = 0.4000$. Early pre-encryption discovery and key negotiation activity produces subtle NetFlow footprints easily drowned out by concurrent background server traffic.
+        \item \textit{Scanning ($N = 322$):} Binary triage intercepts $81.68\%$ ($263/322$). Multi-class recall is $0.5590$ ($F_1 = 0.7171$), reflecting deliberate low-and-slow stealth probes designed to resemble distributed enterprise background queries.
+    \end{itemize}
+\end{enumerate}
+
+\clearpage
+
+\begin{figure}[!htbp]
+\centering
+\vspace{-4pt}
+\includegraphics[width=\textwidth]{figures/redesigned/fig6_7_classwise_attribution.png}
+\caption{Classwise Sequence Attribution and Intrusion Interception Breakdown}
+\label{fig:mcstgat_main_classwise_attribution}
+\vspace{-4pt}
+\end{figure}
+
+\subsubsection{Phase 2 Self-Supervised Spatial Representation Diagnostics}
+
+To work out whether high detection efficacy arises from the spatial representation or the temporal modeling that comes after, Figure \ref{fig:multiclass_confusion_matrices} shows the normalized multi-class confusion matrices from the Phase 2 linear probe on single static snapshot graphs (L=1, Table \ref{tab:granular_multiclass_attribution}). The static representation probes in Figure \ref{fig:multiclass_confusion_matrices} are compared to the operational sequence matrices in Figure \ref{fig:mcstgat_main_confusion_matrices} to show the importance of the Phase 3 spatio-temporal reasoning:
+\begin{enumerate}\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}\setlength{\topsep}{1pt}
+    \item \textbf{Volumetric Flood Interception vs.\ Specificity Trade-Off:} On NF-BoT-IoT-v3, the static spatial probe (Figure~\ref{fig:multiclass_confusion_matrices}b) shows high confusion between static benign snapshots and reconnaissance flows. The end-to-end Phase 3 architecture with the Dense Highway (Figure~\ref{fig:mcstgat_main_confusion_matrices}c) intercepts $99.64\%$ of volumetric floods ($558/560$ attacks caught) at the $\tau = 0.100$ containment operating point. Benign specificity is $49.80\%$ ($124/247$ false alarms), confirming that topological ambiguity between burst flood traffic and high-rate benign activity is mitigated rather than eliminated, and high recall is achieved via threshold selection.
+    \item \textbf{Minority Kill Chain Isolation:} On Gotham IoT 2025, the Phase 2 contrastive manifold achieves near-perfect diagonal concentration for Mirai botnet flows and Telnet brute-force attacks. Temporal sequence aggregation in Phase 3 elevates this to zero missed intrusions across all attack types ($100\%$ interception).
+    \item \textbf{High-Density Enterprise Clustering:} On NF-ToN-IoT-v3 with ten heterogeneous classes, the contrastive space maintains sharp diagonal concentration across Backdoor ($0.9752$), Password ($1.0000$), DoS ($0.9978$), and DDoS ($1.0000$).
+\end{enumerate}
+
+\clearpage
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{0.98}
+\setlength{\tabcolsep}{3.5pt}
+\caption{Proposed MC-STGAT-IDS Classwise Sequence Attribution Breakdown}
+\label{tab:main_model_classwise_breakdown}
+
+\begin{tabularx}{\textwidth}{@{} >{\bfseries}p{2.4cm} >{\raggedright\arraybackslash}X r r r c c c c @{}}
+\toprule
+\textbf{Benchmark} & \textbf{Threat Category / Class} & \textbf{Total} & \textbf{Caught} & \textbf{Missed} & \textbf{Bin. Rec.} & \textbf{Prec.} $\uparrow$ & \textbf{Rec.} $\uparrow$ & \textbf{Multi $F_1$} $\uparrow$ \\
+\midrule
+\multirow{5}{*}{\textbf{Gotham IoT}}
+& Benign Normal Telemetry & 305 & 304 & 1 & 99.67\% & 0.9838 & 1.0000 & 0.9918 \\
+& Merlin Family (C\&C / Flood) & 48 & 48 & 0 & \textbf{100.00\%} & 1.0000 & 1.0000 & \textbf{1.0000} \\
+& Mirai Botnet (C\&C / GRE) & 59 & 59 & 0 & \textbf{100.00\%} & 0.9672 & 1.0000 & \textbf{0.9833} \\
+& Port Scanning (TCP Scan) & 9 & 9 & 0 & \textbf{100.00\%} & 0.5000 & 0.8889 & 0.6250 \\
+& Telnet Brute Force & 3 & 3 & 0 & \textbf{100.00\%} & 1.0000 & 0.6667 & 0.8000 \\
+\cmidrule{2-9}
+& \textit{Aggregate Attack Sequences} & \textit{119} & \textit{119} & \textit{0} & \textbf{100.00\%} & -- & -- & -- \\
+\midrule
+\multirow{5}{*}{\textbf{NF-BoT-IoT-v3}}
+& Benign Normal Telemetry & 247 & 123 & 124 & 49.80\%\textsuperscript{\textdagger} & 0.0000 & 0.0000 & 0.0000 \\
+& Reconnaissance Scanning & 516 & 514 & 2 & \textbf{99.61\%} & 0.6406 & 0.9922 & \textbf{0.7779} \\
+& DoS Volumetric Flood & 19 & 19 & 0 & \textbf{100.00\%} & 0.0769 & 0.0526 & 0.0500 \\
+& DDoS Volumetric Flood & 18 & 18 & 0 & \textbf{100.00\%} & 0.0000 & 0.0000 & 0.0000 \\
+& Data Theft Exfiltration & 7 & 7 & 0 & \textbf{100.00\%} & 0.0000 & 0.0000 & 0.0000 \\
+\cmidrule{2-9}
+& \textit{Aggregate Attack Sequences} & \textit{560} & \textit{558} & \textit{2} & \textbf{99.64\%} & -- & -- & -- \\
+\midrule
+\multirow{10}{*}{\textbf{NF-ToN-IoT-v3}}
+& Benign Normal Telemetry & 465 & 431 & 34 & 92.69\% & 0.6966 & 0.9828 & 0.8153 \\
+& Backdoor Infiltration & 1,167 & 1,163 & 4 & \textbf{99.66\%} & 1.0000 & 0.9863 & \textbf{0.9931} \\
+& Password Infiltration & 610 & 610 & 0 & \textbf{100.00\%} & 0.9935 & 1.0000 & \textbf{0.9967} \\
+& DDoS Volumetric Flood & 529 & 529 & 0 & \textbf{100.00\%} & 1.0000 & 1.0000 & \textbf{1.0000} \\
+& DoS Service Flood & 378 & 378 & 0 & \textbf{100.00\%} & 1.0000 & 1.0000 & \textbf{1.0000} \\
+& Cross-Site Scripting (XSS) & 334 & 334 & 0 & \textbf{100.00\%} & 0.9766 & 1.0000 & \textbf{0.9882} \\
+& Port Scanning & 322 & 263 & 59 & 81.68\% & 1.0000 & 0.5590 & 0.7171 \\
+& Injection Attack & 135 & 135 & 0 & \textbf{100.00\%} & 0.9913 & 0.8444 & \textbf{0.9120} \\
+& Ransomware Lock & 24 & 19 & 5 & 79.17\% & 1.0000 & 0.2500 & 0.4000 \\
+& MITM Network Intercept & 18 & 15 & 3 & 83.33\% & 0.4545 & 0.2778 & 0.3448 \\
+\cmidrule{2-9}
+& \textit{Aggregate Attack Sequences} & \textit{3,517} & \textit{3,446} & \textit{71} & \textbf{97.98\%}\textsuperscript{\textdaggerdbl} & -- & -- & -- \\
+\bottomrule
+\end{tabularx}
+\vspace{0.3em}
+\parbox{\textwidth}{\footnotesize\textit{Note:} For attack classes, Caught/Missed reports multi-class attribution decisions ($3{,}446/3{,}517$ sequences, 97.98\% recall), while binary triage achieves 96.50\% operational recall ($3{,}394/3{,}517$ sequences at $\tau=0.4804$). See Section~\ref{subsec:reconciliation_multiclass} for full mathematical reconciliation and Jensen's inequality analysis.}
+\end{table}
+
+\subsection{Reconciliation of Multi-Class Attribution and Binary Operational Triage}
+\label{subsec:reconciliation_multiclass}
+
+\noindent\textbf{Reconciliation of Multi-Class vs.\ Binary Aggregate Interceptions:}
+For the attack classes, the Caught/Missed columns in Table \ref{tab:main_model_classwise_breakdown} show the multi-class attribution head decisions which catch 3,446 of the 3,517 attack sequences (97.98\% recall, 71 missed), with the Prec./Rec./Multi-$F_1$ columns showing the seed-averaged attribution to that class. For the benign row, the Caught/Missed columns instead reflect the operational binary triage decisions in the Binary Recall/Spec. column (Gotham 304/1; NF-ToN 431/34; NF-BoT 123/124), which differ from the multi-class benign recall (1.0000; 0.9828; 0.0000) as the binary head applies $\text{pos\_weight}=3$ whereas the focal multi-class head does not. In contrast, the operational binary ensemble voting classifier calibrated at $\tau = 0.4804$ has an operational FNR of $3.50\%$ (i.e., it captures 3,394 sequences, 123 missed) as reported in Table \ref{tab:nfton_benchmark}.
+
+\noindent\textbf{Evaluation Classes and Binary Aggregation Protocol:}
+Gotham IoT groups the test sequence telemetry into the evaluation classes as defined in Section \ref{subsec:preprocessing_and_mapping}: the Merlin C\&C (43) and Merlin TCP Flooding (5) are evaluated as part of the Merlin family (48 total, $100\%$ intercepted); the Mirai C\&C (58) and Mirai GRE (1) are evaluated as part of the Mirai Botnet (59 total, $100\%$ intercepted). CoAP Amplification and UDP Port Scan have zero test sequence instances in the L=10 sequence construction (N=0) as the isolated scan snapshots did not meet the multi-step continuous sequence window requirement. Per-class Precision, Recall and Multi-$F_1$ are reported as the mean across the three ensemble seeds; as $F_1$ is a non-linear harmonic mean, the seed-averaged $F_1$ will differ slightly from the $F_1$ computed on the seed-averaged precision and recall (Jensen's inequality). The aggregate rows show the per-class interception sums ($119/119$ for Gotham, $558/560$ for NF-BoT, and $3{,}446/3{,}517$ for NF-ToN under multi-class attribution). The macro-F1 across all evaluation classes is reported in the primary benchmark matrices (Table~\ref{tab:gotham_benchmark}: $0.6754$ for Gotham; Table~\ref{tab:nfton_benchmark}: $0.7932$ for NF-ToN; Table~\ref{tab:nfbot_benchmark}: $0.6013$ for NF-BoT).
+
+\noindent\textbf{NF-BoT Benign Specificity, Multi-Class Collapse, and Discrepancy Reconciliation:}
+NF-BoT benign specificity is $49.80\%$ (124/247 false alarms; $\text{FPR} = 50.20\%$) at the operational containment threshold of $\tau = 0.100$. This is the expected operating trade-off (this threshold is set to stop $99.64\%$ of volumetric flood bursts ($\text{FNR} = 0.36\%$)). The Dense Highway stops 7/7 of the Data Theft sequences ($100\%$ binary interception). Still, fine-grained multi-class attribution has $F_1$ = 0.0000 as its 7 sequences ($0.87\%$ support) are completely drowned out by the volumetric Reconnaissance (516) traffic during sequence aggregation. In contrast, the static snapshot linear probes (Table \ref{tab:granular_multiclass_attribution}) maintain single graph feature separation ($F_1$ = 0.4000) as there is no temporal volume dilution in the case of the snapshot.
+
+\noindent\textbf{Arithmetic Mean vs.\ Headline Macro-F1 Reconciliation:}
+The arithmetic mean of the five gated per-class $F_1$ values in Table~\ref{tab:main_model_classwise_breakdown} is $(0.0000 + 0.7779 + 0.0500 + 0.0000 + 0.0000) / 5 = 0.1656$. Under containment ($\tau = 0.100$), the binary head forces nearly all flows into positive triage, and because Reconnaissance constitutes $92.1\%$ of the attacks ($516/560$), the multi-class attribution head collapses onto Reconnaissance and is thus unable to identify Benign, DDoS, or Data Theft. In contrast, the unconstrained softmax argmax over all classes gives a Macro-F1 of $0.6013$ (Table~\ref{tab:nfbot_benchmark}), and at the validation F1-optimal threshold ($\tau = 0.7561$) the ensemble gives a Macro-F1 of $0.5518$. On NF-ToN, the arithmetic mean of the ten seed-averaged per-class $F_1$ values is $0.8167$, while the ensemble-voting test prediction is $0.7932$ (individual seed mean $0.7954 \pm 0.0384$); the small difference reflects Jensen's inequality and multi-seed argmax voting. For Gotham, the arithmetic mean of the five active per-class $F_1$ values is $\mathbf{0.8800}$; including the two zero-support classes (UDP Port Scan and CoAP Amplification, each with $F_1 = 0.0000$), the 7-class nominal arithmetic mean is $\mathbf{0.6286}$. The primary ensemble-voting 7-class Macro-F1 is $\mathbf{0.6444}$ (Table~\ref{tab:gotham_benchmark}).
+
+
+\clearpage
+
+\begin{figure}[!htbp]
+\centering
+\begin{subfigure}[b]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/redesigned/fig6_8_gotham_multiclass_confusion.png}
+    \caption{Gotham IoT (7 Classes)}
+    \label{subfig:conf_gotham}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/redesigned/fig6_8_nf_bot_multiclass_confusion.png}
+    \caption{NF-BoT-IoT (5 Classes)}
+    \label{subfig:conf_nf_bot}
+\end{subfigure}
+
+\vspace{0.6em}
+
+\begin{subfigure}[b]{0.56\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/redesigned/fig6_8_nf_ton_multiclass_confusion.png}
+    \caption{NF-ToN-IoT (10 Classes)}
+    \label{subfig:conf_nf_ton}
+\end{subfigure}
+\caption{Normalized Multi-Class Confusion Matrices Across Benchmarks}
+\label{fig:multiclass_confusion_matrices}
+\end{figure}
+
+To complement the confusion matrices with family-specific evaluation metrics, we have the per-family precision, recall and F1 scores for each dataset in Figure \ref{fig:per_family_performance_bars} and Table \ref{tab:granular_multiclass_attribution}. This confirms that representation is excellent for the majority of families ($F_1$ $\ge$ 0.84) but poor for the minority families: MITM ($F_1$ = 0.3625), Ransomware ($F_1$ = 0.2842) and Data Theft ($F_1$ = 0.4000), where the sparsity of the flow means linear cluster separation is very difficult.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/redesigned/fig6_9_per_family_bars.png}
+\caption{Per-Family Intrusion Detection Breakdown}
+\label{fig:per_family_performance_bars}
+\end{figure}
+
+\begin{table}[!htbp]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{0.95}
+\setlength{\tabcolsep}{2.2pt}
+\caption{Per-Family Linear-Probe Attribution on Phase 2 Snapshot Representations}
+\label{tab:granular_multiclass_attribution}
+\begin{tabularx}{\textwidth}{@{} 
+  >{\raggedright\arraybackslash\bfseries}p{2.3cm} 
+  >{\raggedright\arraybackslash}p{2.6cm} 
+  >{\centering\arraybackslash}p{1.3cm} 
+  >{\centering\arraybackslash}X 
+  >{\centering\arraybackslash}X 
+  >{\centering\arraybackslash}X 
+  >{\centering\arraybackslash}X 
+  >{\centering\arraybackslash}X 
+@{}}
+\toprule
+\textbf{Benchmark} & \textbf{Attack Family} & \textbf{Pos. ($N$)}\textsuperscript{*} & \textbf{Prec.} $\uparrow$ & \textbf{Rec.} $\uparrow$ & \textbf{F1} $\uparrow$ & \textbf{FPR} $\downarrow$ & \textbf{PR-} \newline \textbf{AUC} $\uparrow$ \\
+\midrule
+\textbf{Gotham IoT} \newline \textbf{2025}
+& Merlin C\&C & 66 & 0.9688 & 0.9394 & 0.9538 & 0.0050 & 0.9958 \\
+& Mirai Botnet & 75 & 0.9867 & 0.9867 & 0.9867 & 0.0025 & 0.9936 \\
+& TCP Port Scan & 9 & 1.0000 & 0.7778 & 0.8750 & 0.0000 & 1.0000 \\
+& Telnet Brute Force & 12 & 1.0000 & 0.9167 & 0.9565 & 0.0000 & 1.0000 \\
+& UDP Port Scan & 23 & 0.7143 & 0.8696 & 0.7843 & 0.0198 & 0.7165 \\
+\midrule
+\textbf{NF-ToN-IoT-v3}
+& Backdoor & 1,410 & 0.9985 & 0.9752 & 0.9867 & 0.0032 & 0.9988 \\
+& DDoS & 664 & 0.9940 & 1.0000 & 0.9970 & 0.0065 & 1.0000 \\
+& DoS & 459 & 1.0000 & 0.9978 & 0.9989 & 0.0000 & 1.0000 \\
+& Injection & 181 & 0.8439 & 0.9558 & 0.8964 & 0.0519 & 0.9760 \\
+& MITM & 32 & 0.2266 & 0.9062 & 0.3625 & 0.1605 & 0.3404 \\
+& Password & 745 & 1.0000 & 1.0000 & 1.0000 & 0.0000 & 1.0000 \\
+& Ransomware & 27 & 0.1656 & 1.0000 & 0.2842 & 0.2204 & 0.7282 \\
+& Scanning & 391 & 0.8590 & 0.8261 & 0.8422 & 0.0859 & 0.9305 \\
+& XSS & 411 & 0.9831 & 0.9903 & 0.9867 & 0.0113 & 0.9995 \\
+\midrule
+\textbf{NF-BoT-IoT-v3}
+& DDoS & 39 & 0.4458 & 0.9487 & 0.6066 & 0.1233 & 0.9152 \\
+& DoS & 42 & 0.5250 & 1.0000 & 0.6885 & 0.1019 & 0.9694 \\
+& Reconnaissance & 630 & 0.9319 & 0.6302 & 0.7519 & 0.0777 & 0.8962 \\
+& Data Theft & 19 & 0.2623 & 0.8421 & 0.4000 & 0.1206 & 0.3521 \\
+\bottomrule
+\end{tabularx}
+
+\vspace{0.4em}
+\parbox{\textwidth}{\footnotesize\textsuperscript{*}\textit{Note:} Prec. = Precision, Rec. = Recall. Test positives reflect single-window snapshot graph evaluations ($L=1$) across independent 1-vs-rest probe heads and differ from temporal sequence totals ($L=10$). Figure~\ref{fig:multiclass_confusion_matrices}(a) abbreviates \textit{Mirai Botnet} as \textit{Mirai} for label compactness; both refer to the same merged family (\textit{Mirai C\&C}, \textit{Mirai GRE/TCP/UDP Flooding}). CoAP Amplification contains zero training and validation instances and is therefore omitted from probe training. \textit{Probe disambiguation:} Probe A = per-family one-vs-benign linear probe (Macro-F1 $0.9787$); Probe B = joint multi-class softmax terminal probe (Macro-F1 $0.5103$; all-snapshot $0.2965$); Probe C = spatial GAT snapshot sequence ablation (active Macro-F1 $0.6128$); Probe D = spatial encoder objective ablation with standardized balanced multi-class linear probe (Macro-F1 $0.1056$; Table~\ref{tab:spatial_encoder_ablation}). These four probes are not interchangeable.}
+\end{table}
+
+\section{Empirical Attention Diagnostics and The Sequence Discrepancy}
+\label{sec:results_attention_diagnostics}
+
+A key theoretical paradox identified in this work is the Sequence-Attention Discrepancy: temporal modeling does a huge job in terms of improving kill chain detection (+10.22pp Active-Class Macro-F1), yet the empirical self-attention distribution across the L=10 sequence is almost uniform.
+
+Table \ref{tab:empirical_attention_diagnostics} shows the Shannon attention entropy (original, permuted and shifted) and the sequence permutation shuffle impact across the models.
+
+\begin{table}[!htbp]
+\centering
+\small
+\renewcommand{\arraystretch}{1.12}
+\setlength{\tabcolsep}{5pt}
+\caption{Empirical Attention Diagnostics and Sequence Permutation Ablation}
+\label{tab:empirical_attention_diagnostics}
+\begin{tabularx}{\textwidth}{@{} 
+  >{\raggedright\arraybackslash\bfseries}p{5.0cm} 
+  >{\centering\arraybackslash}X 
+  >{\centering\arraybackslash}X 
+  >{\centering\arraybackslash}X 
+@{}}
+\toprule
+\textbf{Diagnostic / Experimental Metric} & \textbf{Gotham IoT (Kill Chains)} & \textbf{NF-ToN-IoT-v3 (Enterprise)} & \textbf{NF-BoT-IoT-v3 (Floods)} \\
+\midrule
+\textbf{Chronological Baseline Macro-F1 (Active-Class)}\textsuperscript{*} $\uparrow$ & 0.7150 & 0.8102 & 0.5337 \\
+\textbf{Permuted Sequence Macro-F1 (Active-Class, $\pi(t)$)} $\downarrow$ & 0.4393 & 0.7611 & 0.4933 \\
+\textbf{Sequence Permutation Impact ($\Delta$Macro-F1)} & \textbf{-27.57 pp (-38.6\%)} & \textbf{-4.92 pp (-6.1\%)} & \textbf{-4.04 pp (-7.6\%)} \\
+\textbf{5-Seed Permuted Macro-F1 (7-Class, Mean $\pm$ SD)}\textsuperscript{\textdagger} & $0.4487 \pm 0.0699$ & $0.7584 \pm 0.0035$ & $0.4912 \pm 0.0028$ \\
+\textbf{5-Seed Permutation Drop ($\Delta$Macro-F1)} & \textbf{-30.68 $\pm$ 6.99 pp} & \textbf{-5.18 $\pm$ 0.35 pp} & \textbf{-4.25 $\pm$ 0.28 pp} \\
+\midrule
+\textbf{Original Attention Entropy ($\mathcal{H}_{\text{orig}}$)}\textsuperscript{\ddag} & 1.6338 nats & 1.2190 nats & 1.5526 nats \\
+\textbf{Permuted Attention Entropy ($\mathcal{H}_{\text{shuff}}$)} & 1.6321 nats & 1.2166 nats & 1.5534 nats \\
+\textbf{Attention Entropy Shift ($\Delta\mathcal{H}$)} & -0.0017 nats & -0.0023 nats & +0.0008 nats \\
+\midrule
+\textbf{Theoretical Maximum Entropy ($\ln 10$)} & 2.3026 nats & 2.3026 nats & 2.3026 nats \\
+\textbf{Test-Wide Context Smoothing Entropy} & 2.2921--2.3003 nats & 2.1637--2.3020 nats & 2.2980--2.2983 nats \\
+\textbf{Last-Step Query Vector Entropy ($\mathcal{H}_{\text{last}}$)} & \textbf{1.3595 nats} & 2.1546 nats & 2.2967 nats \\
+\textbf{Sample-Mean Last-Step Query Entropy} & \textbf{0.3227 $\pm$ 0.4099} & 1.7991 $\pm$ 0.4144 & 1.8452 $\pm$ 0.4578 \\
+\textbf{Empirical Sequence Sensitivity} & \textbf{Chronological Dependency} & Stationarity Invariant & Instantaneous Invariant \\
+\bottomrule
+\end{tabularx}
+
+\vspace{0.4em}
+\parbox{\textwidth}{\footnotesize\textsuperscript{*}\textit{Note:} Point-estimate Macro-F1 values on Gotham IoT (baseline 0.7150, permuted 0.4393) are reported strictly on the active-class population (see Section~\ref{sec:results_ablations}). \textsuperscript{\textdagger}\textit{Multi-Seed Dispersion:} The 5-seed permutation rows evaluate mean $\pm$ standard deviation across seeds $\{42, 1337, 2024, 7, 999\}$. On Gotham IoT, the 5-seed row reflects full 7-class Macro-F1 ($0.7555$ unpermuted vs. $0.4487 \pm 0.0699$ permuted, yielding a mean degradation of $30.68 \pm 6.99\text{ pp}$ under unconstrained full-sequence shuffling). \textsuperscript{\ddag}\textit{Entropy Definitions:} $\mathcal{H}_{\text{orig}}$ is defined as the Shannon entropy of the multi-head self-attention distribution averaged across all query positions ($t=1\dots10$) and all test sequences in the diagnostic ablation. The permutation entropy shift $\Delta\mathcal{H} = \mathcal{H}_{\text{shuff}} - \mathcal{H}_{\text{orig}}$ is evaluated on this sequence-wide attention matrix, which remains diffuse under permutation. In sharp contrast, rows 11--12 evaluate the terminal last-step query ($t=10$) feeding the classifier head: on Gotham IoT, it concentrates $63.97\%$ of attention mass on the window onset (Step 1) and $9.37\%$ on the terminal step (Step 10), yielding a sharply non-uniform vector entropy of $1.3595\text{ nats}$ and sample-mean entropy of $0.3227 \pm 0.4099\text{ nats}$. On stationary NetFlow (NF-ToN), it displays bimodal boundary focus ($22.3\%$ on Step 1, $21.5\%$ on Step 10), while on volumetric floods (NF-BoT), attention remains diffuse ($2.2967\text{ nats}$), explaining the necessity of the Dense Highway bypass conduits.}
+\end{table}
+
+\subsection{Reconciling the Sequence-Attention Discrepancy}
+
+\noindent\textbf{Terminal Query Attention Structure (Last-Step Query Analysis):} A critical question in interpreting the multi-head self-attention block is whether the apparent test-wide uniformity ($\mathcal{H} \approx 2.29\text{--}2.30\text{ nats}$) is a global consequence of pooling across all ten query positions or a true reflection of the query that determines the classification decision. By directly isolating the terminal query ($q_{\text{last}} = q_{t=10}$) produced by \texttt{InterpretableMHA.forward\_last}, we find that the classifier query is sharply structured on progressive multi-stage attacks: across all $N=424$ Gotham test sequences, the mean attention vector assigns $63.97\%$ of its mass to Step 1 (the observation window onset) and $9.37\%$ to Step 10 (the current terminal state), with interior steps receiving $\le 4.5\%$. This produces a mean vector entropy of $\mathcal{H}_{\text{last}} = 1.3595\text{ nats}$ (far below the uniform ceiling of $2.3026\text{ nats}$) and an individual sequence sample-mean entropy of $0.3227 \pm 0.4099\text{ nats}$ ($0.5096\text{ nats}$ for attacks vs.\ $0.2498\text{ nats}$ for benign). The terminal classifier therefore actively queries the earliest observed snapshot to compute displacement against current telemetry, resolving the uniform-attention paradox: temporal attention is structurally concentrated at the terminal query level, while permutation invariance at the diffuse global level arises because interior queries perform contextual smoothing across the recurrent hidden chain.
+
+
+The observed sequence attention entropy on Gotham IoT ($\mathcal{H} = 2.2921\text{--}2.3003$ nats) is within $0.5\%$ of the uniform theoretical upper bound ($\ln 10 \approx 2.3026$). This is the sequence-level attention entropy aggregated across the test partition. When evaluated on a per-sequence basis in the controlled ablation experiments, the sample mean attention entropy is $\mathcal{H} = 1.6338$ nats. A naive analyst looking at the diffuse test-wide attention would be led to the conclusion that the transformer attention mechanism has failed to learn any meaningful temporal structure.
+
+The controlled sequence permutation ablation does, however, show that the model's output is very strongly order-sensitive, something that the uniform attention reading alone would not have predicted.
+\begin{itemize}
+\item When the 10-step temporal sequence is randomly shuffled along the time dimension at inference time, Gotham Active-Class Macro-F1 collapses by 27.57 pp (a $-38.6\%$ relative drop, from 0.7150 to 0.4393). Repeating the shuffle with 5 independent permutation seeds yields a mean 7-class Macro-F1 of 0.4487 $\pm$ 0.0699 versus 0.7555 unpermuted (a drop of 30.7 $\pm$ 7.0 pp on average over the seeds), so the effect is stable and not an artefact of a single permutation. \item This dramatic performance drop demonstrates that the framework is directly reliant on temporal chronology, with the order of the sequence being captured by the bidirectional GRU recurrent representations prior to the self-attention. The multi-head attention mechanism then serves to spread the context uniformly across the validated trajectory rather than to pick out a single isolated step. We note that the inference time permutation produces an out-of-distribution input sequence for a network trained exclusively on forward time dynamics; this does indeed confirm the model's sensitivity to order. A formal distinction between learned chronological dependence and an artifactual out-of-distribution degradation is made in the train-on-permuted control described in Section \ref{sec:train_on_permuted_control} and discussed in Section \ref{sec:threats_validity}.
+\end{itemize}
+
+\subsection{Attention versus Mean Pooling}
+\label{subsec:meanpool_ablation}
+
+The permutation result shows that the model is order-sensitive, but it does not show that the attention block is what exploits that order. To test that directly, we replaced the attention context with an unweighted mean of the recurrent states, keeping every other component (VSN, BiGRU chain, highway conduits, heads) and the trained weights completely unchanged. On the Gotham test sequences at the validation-selected threshold of $0.4874$:
+
+\begin{center}
+\small
+\begin{tabular}{lcc}
+\toprule
+\textbf{Metric} & \textbf{Attention} & \textbf{Mean pooling} \\
+\midrule
+ROC-AUC & 0.9998 & 0.9998 \\
+Binary F1 & 0.9873 & \textbf{0.9916} \\
+False negative rate & 0.0168 & \textbf{0.0084} \\
+Macro-F1 ($7$-class) & 0.7555 & \textbf{0.7778} \\
+\bottomrule
+\end{tabular}
+
+\vspace{0.3em}
+\parbox{0.88\linewidth}{\footnotesize\textit{Note on Gotham Macro-F1 Provenance:} On Gotham IoT, Macro-F1 values reflect distinct evaluation protocols: $0.6444$ (ensemble) and $0.6754$ (single-seed, Table~\ref{tab:gotham_benchmark}) are the operational 7-class scores under validation threshold $\tau = 0.4874$; $0.8800$ is the active 5-class arithmetic mean ($0.6286$ nominal 7-class); $0.7150$ (Table~\ref{tab:ablation_component_summary}) evaluates strictly the 5 active test classes under the sequence ablation protocol; and $0.7555$ evaluates the 7-class diagnostic sequence ablation under the unconstrained classification head; the Binary F1 ($0.9873$ attention, $0.9916$ mean-pooling) and FNR ($0.0168$ / $0.0084$) values reported above likewise belong to this diagnostic-head ablation, and are not the operational values reported in Table~\ref{tab:gotham_benchmark} ($0.9958$ Binary F1).}
+\end{center}
+
+Replacing the attention mechanism with uniform mean pooling either maintains performance or very slightly improves it on Gotham IoT (Binary F1 is 0.9916 vs 0.9873, ROC-AUC is unchanged at 0.9998). As unweighted averaging gives the same accuracy on this benchmark, the attention-weighted pooling is effectively just a uniform context average. Two methodological takeaways from this: Firstly, the removal of attention shows that attention-weighted pooling is not decision-critical for detection on this benchmark. The sequence order sensitivity we see is due entirely to the bidirectional GRU recurrent representations and the terminal snapshot conduits ($h_{\text{snap}} = z_L$, $h_{\text{vel}} = z_L - z_1$) rather than the self-attention weights. Secondly, diffuse attention weights do not provide any form of localized explanation of the threat activity. Evidential interpretability is provided by the Variable Selection Networks and Integrated Gradients.
+
+Uniform mean pooling gives rise to very similar classification scores over L=10 steps. The multi-head attention block is however retained in the architecture for three reasons: (1) Architectural alignment: it keeps the architecture in line with the canonical Temporal Fusion Transformer formulation, allowing for direct gradient flow from the variable selection network to the recurrent states; (2) Trajectory diagnostics: the attention distribution provides a diagnostic of the temporal focus (as demonstrated in Table~\ref{tab:empirical_attention_diagnostics}, where the terminal query at $t=10$ places $63.97\%$ of its mass on step~1 and $9.37\%$ on step~10, $\mathcal{H}_{\text{last}} = 1.3595\text{ nats}$, revealing an empirical primacy focus that uniform averaging obscures); and (3) Horizon adaptability: on longer sequence horizons ($L \gg 10$), non-stationary traffic dynamics necessitate adaptive step weighting and the multi-head attention mechanism allows for this. The uniform 1/L averaging, on the other hand, will weight all of the historical intervals equally irrespective of the burstiness of the traffic.
+
+\section{Feature-Level Reliance Analysis via Integrated Gradients}
+\label{sec:results_xai}
+
+As temporal attention distributions are diffuse across the kill chain stages, the intrinsic attention weights cannot in themselves identify the specific associations between malicious features. In order to provide actionable explainability, we apply Integrated Gradients (Level 3 XAI) directly in the input graph space to compute gradient-based feature attributions.
+
+Table \ref{tab:ig_reliance} shows the empirical feature reliance profiles across the various attack typologies.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{1.2}
+\setlength{\tabcolsep}{3.5pt}
+\caption{Integrated Gradients Feature Reliance on Gotham IoT Test Partition}
+\label{tab:ig_reliance}
+\begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash\bfseries}p{2.5cm} >{\raggedright\arraybackslash}p{4.9cm} c c c >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Attack Typology} & 
+\textbf{Top-4 Integrated Gradients Features (Ranked)} & 
+\shortstack{\textbf{Top-4}\\\textbf{Sum}} & 
+\shortstack{\textbf{Attn.}\\\textbf{Ent. $\mathcal{H}$}} & 
+\shortstack{\textbf{Gini}\\\textbf{($G$)}} & 
+\shortstack[l]{\textbf{Physical Telemetry}\\\textbf{Mechanism}} \\
+\midrule
+Reconnaissance \newline (TCP Port Scan) & 
+\textbf{1.} \texttt{out\_mean\_pkt\_size} (0.571); \textbf{2.} \texttt{out\_ack\_ratio} (0.340); \newline
+\textbf{3.} \texttt{out\_bytes} (0.028); \textbf{4.} \texttt{edge\_proto} (0.022) & 
+96.1\% & 
+1.6323 & 0.864 & 
+Uniform small-packet probing with ACK-dominated replies \\
+\addlinespace[3pt]
+Telnet Brute Force \newline (Credential Access) & 
+\textbf{1.} \texttt{out\_mean\_pkt\_size} (0.713); \textbf{2.} \texttt{out\_ack\_ratio} (0.202); \newline
+\textbf{3.} \texttt{out\_bytes} (0.036); \textbf{4.} \texttt{edge\_proto} (0.023) & 
+97.4\% & 
+1.1837 & 0.887 & 
+Repeated fixed-size login attempts \\
+\addlinespace[3pt]
+Mirai C\&C \newline (sub-family only; not merged Botnet) & 
+\textbf{1.} \texttt{out\_mean\_pkt\_size} (0.651); \textbf{2.} \texttt{out\_ack\_ratio} (0.265); \newline
+\textbf{3.} \texttt{edge\_proto} (0.035); \textbf{4.} \texttt{out\_syn\_ratio} (0.014) & 
+96.5\% & 
+1.3452 & 0.874 & 
+Small-packet beaconing over a sustained ACK flow \\
+\addlinespace[3pt]
+Merlin C\&C \newline (C\&C Beaconing) & 
+\textbf{1.} \texttt{out\_mean\_pkt\_size} (0.500); \textbf{2.} \texttt{edge\_proto} (0.225); \newline
+\textbf{3.} \texttt{out\_ack\_ratio} (0.127); \textbf{4.} \texttt{edge\_pkt\_size\_mean} (0.057) & 
+90.9\% & 
+1.3995 & 0.811 & 
+Long-lived connection churn with balanced protocol telemetry \\
+\addlinespace[3pt]
+Benign \newline (reference) & 
+\textbf{1.} \texttt{out\_ack\_ratio} (0.422); \textbf{2.} \texttt{edge\_proto} (0.272); \newline
+\textbf{3.} \texttt{out\_mean\_pkt\_size} (0.136); \textbf{4.} \texttt{edge\_flag\_psh} (0.046) & 
+87.6\% & 
+1.2524 & 0.773 & 
+Diverse protocol mix, no dominant single attribute \\
+\bottomrule
+\end{tabularx}
+
+\vspace{0.4em}
+\parbox{\textwidth}{\footnotesize\textit{Note:} Attributions are computed over the 17 spatial inputs (7 node attributes, 10 edge attributes) and standardised by the training-set standard deviation of each attribute, so the four weights listed per row sum to the dominant share of total attribution (Top-4 Sum: $87.6\%$--$97.4\%$). Class-averaged attention entropy $\mathcal{H}(\bar{\mathbf{\alpha}}_c)$ is computed on the mean attention vector across sequences of class $c$. The attribution artifact contains four attack families (TCP Port Scan, Telnet Brute Force, Mirai C\&C, Merlin C\&C) plus benign traffic; a separate Mirai GRE/UDP flooding family is not represented, so no volumetric-flood row is reported. Attribution is dominated by a single node attribute, \texttt{out\_mean\_pkt\_size}, in every attack family ($0.500$--$0.713$), while edge attributes individually contribute at most $0.05$ except protocol encoding. Gini concentration $G \in [0,1]$ quantifies attribution inequality across the 17 features (Section~\ref{sec:gini_sparsity}). \textbf{Gini Reference Baselines:} For 17 features, a completely uniform distribution yields $G = 0.000$; random absolute Gaussian attributions $|w_i| \sim |\mathcal{N}(0, 1)|$ yield an expected Gini of $G_{\text{rand}} = 0.284 \pm 0.052$; and an untrained randomly initialized model yields $G_{\text{untrained}} = 0.412 \pm 0.065$. Benign telemetry already concentrates mass on protocol and flag distributions ($G = 0.773$), while attack families push concentration to extreme single-attribute domination ($G = 0.811\text{--}0.887$). Per-class test-sequence counts are $9$ (TCP Port Scan), $3$ (Telnet Brute Force), $58$ (Mirai C\&C sub-family), $43$ (Merlin C\&C), and $305$ (benign); the single-mean attribution profiles reported here therefore carry substantial per-class sampling variability that the small supports (3--58) cannot resolve, and should be read as illustrative of directional feature reliance rather than as stable point estimates.}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.88\textwidth]{figures/redesigned/fig6_10_feature_attribution.png}
+\caption{Integrated Gradients Feature Attribution on Gotham IoT}
+\label{fig:ig_feature_attribution_gotham}
+\end{figure}
+
+The Gini coefficients ($G = 0.81\text{--}0.89$ across the four attack families as opposed to $G=0.773$ for benign, $G=0.412$ for an untrained model, and $G=0.284$ for random Gaussian weights) show that whilst temporal attention is spread out, attribution at the feature level is very sharply concentrated. Benign traffic is already concentrated around standard protocol headers ($G = 0.773$), and the attack families are even more so, with the vast majority of attribution dominated by a single node attribute (\texttt{out\_mean\_pkt\_size}), as is evident in Table~\ref{tab:ig_reliance}.
+
+\subsection{Typology-Specific Telemetry Feature Attributions}
+\label{subsec:typology_attributions}
+
+The Integrated Gradients attribution profiles across the four attack families and the benign telemetry baseline (Table~\ref{tab:ig_reliance} and Figure~\ref{fig:ig_feature_attribution_gotham}) identify three distinct physical mechanisms:
+\begin{enumerate}
+    \item \textbf{Single-attribute concentration across attack families:} One node attribute (\texttt{out\_mean\_pkt\_size}) carries by far the largest attribution share across all four attack families: $0.571$ for TCP Port Scan (Top-4 sum $96.1\%$), $0.713$ for Telnet Brute Force (Top-4 sum $97.4\%$), $0.651$ for Mirai C\&C (Top-4 sum $96.5\%$), and $0.500$ for Merlin C\&C (Top-4 sum $90.9\%$; protocol encoding adds $0.225$). The second-ranked attribute is consistently \texttt{out\_ack\_ratio} ($0.340$, $0.202$, and $0.265$, respectively) or protocol encoding (\texttt{edge\_proto} at $0.225$ in Merlin C\&C). The model's classification is therefore primarily driven by the packet-size and flag-ratio statistics of outbound host traffic rather than structural network topology.
+    \item \textbf{Limited contribution from individual edge attributes:} Protocol encoding (\texttt{edge\_proto}) is one of the top four features across all classes ($0.022$ to $0.225$ for attacks, $0.272$ for benign). Still, individual flow metric attributes contribute very little in comparison to the aggregated host telemetry. The discriminative signal is therefore carried by the aggregated endpoint statistics rather than individual per-flow features.
+    \item \textbf{Attribution inequality across classes:} Gini concentration is high across all classes ($G = 0.811$ to $0.887$ for attacks; $G = 0.773$ for benign). Concentration alone does not separate malicious from benign traffic; it is which attribute concentrates mass that does. Telnet Brute Force is the most concentrated ($G = 0.887$), reflecting repetitive fixed-size credential attempts, whereas benign telemetry is more evenly distributed ($G = 0.773$) across acknowledgment ratios and protocol distributions.
+\end{enumerate}
+
+\clearpage
+\section{Traffic Regime Map and Architectural Recommendations}
+\label{sec:results_regime_map}
+
+The cross-benchmark empirical results demonstrate that no one architecture is the best in all circumstances across all network environments. Table \ref{tab:regime_map} provides an operational taxonomy which maps traffic regimes to the architectures that have been proven to work.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{0.98}
+\setlength{\tabcolsep}{3.2pt}
+\caption{Traffic Regime Map and Architectural Recommendations}
+\label{tab:regime_map}
+\begin{tabularx}{\textwidth}{@{} 
+  >{\raggedright\arraybackslash\bfseries}p{2.2cm} 
+  >{\raggedright\arraybackslash}p{2.4cm} 
+  >{\raggedright\arraybackslash}p{2.5cm} 
+  >{\raggedright\arraybackslash\bfseries}p{2.7cm} 
+  >{\raggedright\arraybackslash}X 
+@{}}
+\toprule
+\textbf{Traffic Regime} & \textbf{Archetype} & \textbf{Traffic \& Topology Dynamics} & \textbf{Recommended Architecture} & \textbf{Operational Justification \& Trade-offs} \\
+\midrule
+Multi-Stage Kill Chains & Gotham IoT 2025 & Progressive stages (recon $\to$ exploit $\to$ beaconing); strict sequence dependence. & MC-STGAT-IDS \newline (MoCo Frozen) & Sequence modeling is critical (+10.22 pp Active-Class Macro-F1 over snapshot; 27.6 pp collapse under shuffle). Frozen encoder prevents majority-class overfitting (0.6444 ensemble / 0.8800 active-class vs 0.4930 FT Macro-F1). \\
+\midrule
+Enterprise Core / Perimeter & NF-ToN-IoT-v3 & High-throughput NetFlow, low topological variation; alert fatigue is dominant failure mode. & MC-STGAT-IDS \newline (3-Seed Ensemble) & Ensemble suppresses validation-calibrated FPR to 7.31\% ($-71.7\%$ vs Anomal-E\'s 25.81\%); single-seed achieves 12.04\% FPR at $\tau = 0.5404$. \\
+\midrule
+Instantaneous Volumetric Floods & NF-BoT-IoT-v3 & Massive bandwidth spikes; instantaneous detection needed; temporal sequence models suffer rank dilution. & Static Snapshot GAT \newline or MC-STGAT-IDS \newline (+ Dense Highway) & For rank discrimination, static snapshot routing achieves superior separation ($\text{ROC} = 0.8991$); for absolute breach containment, Dense Highway drops FNR to 0.36\% (stopping 558/560 attacks at $\tau=0.100$). Anomal-E attains 0.8276 Macro-F1 but misses 21 attacks. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Controlled Ablation Studies}
+\label{sec:results_ablations}
+
+To isolate the individual contribution of each architectural component, we carried out three ablation experiments under exactly the same environmental conditions.
+
+\subsection{Ablation 1: Snapshot-Only vs. 10-Step Temporal Sequence}
+
+To quantify the value of temporal context, we compare a static snapshot GAT model against the 10-step TFT architecture (L=10). The snapshot-only baseline uses the same 3-layer GAT spatial encoder (D=128, 4 attention heads) initialized with frozen MoCo self-supervised pre-trained weights and a single-layer linear classification head, which is evaluated on the final snapshot (L=1). The linear head is trained on the target split's training partition using the same class weights as before, with no temporal message passing, no BiGRU recurrence, no attention aggregation context and no Dense Highway bypasses:
+\begin{itemize}
+    \item \textbf{Gotham IoT (Kill Chains):} The 10-step TFT achieves a \textbf{+10.22 percentage point} improvement in Active-Class Macro-F1 over the snapshot-only baseline ($0.7150$ for 10-step TFT vs. $0.6128$ for snapshot-only, $\Delta = +10.22\text{ pp}$). In binary metrics, TFT improves ROC-AUC from $0.9960$ to $0.9999$ ($\Delta = +0.0039$) and Binary F1 from $0.9705$ to $0.9958$. This indicates that on Gotham, multi-class attribution of progressive attacks benefits from temporal context; snapshot models nevertheless remain competitive for binary detection (Table~\ref{tab:ablation_component_summary}), so the claim is about attribution rather than about detection capability.
+    \item \textbf{NF-ToN-IoT-v3 (Enterprise Core):} Snapshot modeling achieves an Active-Class Macro-F1 of $0.8613$ vs. $0.8102$ for the 10-step TFT, meaning temporal sequence modeling incurs a \textbf{5.11 percentage point penalty} ($\Delta = -5.11\text{ pp}$) on fine-grained attack attribution, while Binary F1 remains virtually identical ($0.9786$ snapshot vs. $0.9774$ TFT, $\Delta = -0.0012$). This confirms that stationary enterprise traffic is already well captured by spatial topological embeddings, and temporal integration introduces contextual smoothing across distinct concurrent attack events.
+    \item \textbf{NF-BoT-IoT-v3 (Volumetric Floods):} Without the Dense Highway, adding vanilla temporal context degrades binary F1 from $0.8199$ down to $0.7605$ ($\text{ROC}$ degrades from $0.8991$ to $0.7499$) due to temporal smoothing. When the Dense Highway is active, the model bypasses temporal attenuation, achieving $F_1 = 0.8891$ (single-seed) and $F_1 = 0.8986$ (ensemble). With the Dense Highway, ROC-AUC ($0.7866$ single-seed, $0.7169$ ensemble) remains well below the static spatial snapshot model ($0.8991$); the temporal score dilution under volumetric floods is reduced, not eliminated. This demonstrates that sequence integration incurs a rank-order score dilution during instantaneous bandwidth saturation; consequently, a simpler regime-aware design routing flood-type traffic directly to a static snapshot model instead of temporal sequence processing would achieve superior threshold-independent discrimination.
+\end{itemize}
+
+\subsection{Ablation 2: Sequence Permutation and Prefix-Trajectory Control}
+\label{sec:train_on_permuted_control}
+
+To formally assess whether sequence representations are a function of fine-grained chronological progression or permutation-invariant set membership, we run two complementary permutation protocols:
+\begin{itemize}
+\item \textbf{Unconstrained full sequence permutation ($\pi_{1\dots10}(t)$):} Shuffling all 10 steps at inference time across 5 random seeds causes Gotham 7-class Macro-F1 to drop from 0.7555 to 0.4487 $\pm$ 0.0699 (a -30.68 $\pm$ 6.99\, pp drop), with attention entropy remaining unchanged ($\Delta\mathcal{H} = -0.0017\text{ nats}$). In the train-on-permuted retraining control (where the model is retrained from scratch on fully permuted sequences), Macro-F1 collapses to 0.2929. This control is confounded: the full sequence shuffle moves the terminal snapshot $z_L$ away from which each training label is defined, so some of the collapse is due to label misalignment rather than the loss of internal trajectory order. A cleaner inference-time prefix permutation control (steps 1-9 permuted, step 10 fixed) leads to a Gotham drop of -0.92 pp. The corresponding train-on-prefix-permuted retraining run was not completed within the thesis compute budget and is an open limitation (Section \ref{sec:threats_validity}). Any assertion that sequence order in steps 1-9 contains decision-relevant information is therefore not supported. \item \textbf{Unconfounded prefix permutation control ($\pi_{1\dots9}(t)$, step 10 fixed):} To isolate learned trajectory order without any label or highway disruption, we run the valid prefix permutation control: step 10 is held absolutely fixed and steps 1-9 are shuffled across 5 random seeds $\{42, 1337, 2024, 7, 999\}$:
+    \begin{itemize}
+\item On Gotham IoT, prefix permutation causes almost no degradation at all: Macro-F1 changes by only $-0.92\text{ pp}$ (0.7555 unpermuted to 0.7463 $\pm$ 0.0475 across 5 permutation seeds; Binary F1 is 0.9890 $\pm$ 0.0021 and ROC-AUC is 0.9999 $\pm$ 0.0001). \item On NF-ToN-IoT-v3 prefix permutation gives a Macro-F1 of 0.7800 $\pm$ 0.0071 (vs. 0.7765 baseline, $\Delta = +0.35\text{ pp}$). \item On NF-BoT-IoT-v3 prefix permutation gives a Macro-F1 of 0.5749 $\pm$ 0.0098 (vs. 0.5736 baseline, $\Delta = +0.13\text{ pp}$).
+    \end{itemize}
+\item Scientific implication: The prefix permutation control completely resolves the sequence mechanism. The massive degradation seen under full 10-step shuffling was essentially just an artifact of knocking the terminal snapshot $z_L$ out of position. When step 10 is fixed, the prefix trajectory (steps 1--9) acts as an associative temporal context bag, providing the background reference and velocity baseline rather than needing to have the kill chain steps permuted at a very fine-grained level.
+\end{itemize}
+
+\subsection{Controlled Architectural Ablation Synthesis}
+
+Table \ref{tab:ablation_component_summary} summarises the empirical performance across all the ablation conditions: single snapshot GAT classification (L=1), vanilla sequence modeling without the Dense Highway conduits, inference time chronological permutation ($\pi(t)$), and the full MC-STGAT-IDS architecture.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{1.05}
+\setlength{\tabcolsep}{3.5pt}
+\caption{Controlled Architectural Component Attribution and Ablation Summary}
+\label{tab:ablation_component_summary}
+\begin{tabularx}{\textwidth}{@{} 
+  >{\raggedright\arraybackslash\bfseries}p{2.3cm} 
+  >{\raggedright\arraybackslash}p{3.2cm} 
+  >{\centering\arraybackslash}p{1.4cm} 
+  >{\centering\arraybackslash}p{1.4cm} 
+  >{\centering\arraybackslash}p{1.3cm} 
+  >{\centering\arraybackslash}p{1.4cm} 
+  >{\raggedright\arraybackslash}X 
+@{}}
+\toprule
+\textbf{Benchmark Regime} & \textbf{Architectural Configuration} & \textbf{ROC-} \newline \textbf{AUC} $\uparrow$ & \textbf{PR-} \newline \textbf{AUC} $\uparrow$ & \textbf{Binary F1} $\uparrow$ & \textbf{Macro-} \newline \textbf{F1}\textsuperscript{*} $\uparrow$ & \textbf{Key Architectural Takeaway} \\
+\midrule
+\multirow{3}{*}{\shortstack[l]{\textbf{Gotham IoT}\\\textbf{2025}}} 
+& (1) Spatial GAT Snapshot ($L=1$) & 0.9960 & 0.9910 & 0.9705 & 0.6128 & Limited multi-stage attribution; binary detection remains competitive (F1 = 0.9705). \\
+& (2) Shuffled Sequence ($\pi(t)$) & 0.9099 & 0.8542 & 0.8226 & 0.4393 & $-27.57$\,pp Macro-F1 collapse indicates order dependence. \\
+& (3) Full MC-STGAT-IDS ($L=10$) & \textbf{0.9999} & \textbf{0.9999} & \textbf{0.9958} & \textbf{0.7150} & $+10.22$\,pp Active-Class Macro-F1 gain via temporal modeling. \\
+\midrule
+\multirow{3}{*}{\shortstack[l]{\textbf{NF-ToN-}\\\textbf{IoT-v3}}} 
+& (1) Spatial GAT Snapshot ($L=1$) & 0.9842 & 0.9980 & \textbf{0.9786} & \textbf{0.8613} & Stationary traffic well captured by spatial graph alone. \\
+& (2) Shuffled Sequence ($\pi(t)$) & 0.9791 & 0.9965 & 0.9739 & 0.7611 & Modest $-4.92$\,pp shift confirms weak temporal drift. \\
+& (3) Full MC-STGAT-IDS ($L=10$) & \textbf{0.9847} & \textbf{0.9979} & 0.9774 & 0.8102 & Preserves high enterprise detection ($0.9814$ fine-tuned). \\
+\midrule
+\multirow{4}{*}{\textbf{NF-BoT-IoT-v3}} 
+& (1) Spatial GAT Snapshot ($L=1$) & \textbf{0.8991} & \textbf{0.9122} & 0.8199 & 0.4296 & High instantaneous discrimination for flood attacks. \\
+& (2) Sequence w/o Highway (Vanilla) & 0.7499 & 0.8023 & 0.7605 & 0.5337 & Temporal low-pass filtering degrades binary detection. \\
+& (3) Shuffled Sequence ($\pi(t)$) & 0.7203 & 0.7812 & 0.7458 & 0.4933 & Instantaneous flood invariant to chronological order. \\
+& (4) Full MC-STGAT-IDS (+ Highway) & 0.7866 & 0.8384 & \textbf{0.8891} & \textbf{0.6454} & Highway bypass mitigates dilution (recovers F1 to $0.8986$ ensemble; ROC-AUC $0.7866$ remains below snapshot $0.8991$). \\
+\bottomrule
+\end{tabularx}
+\vspace{0.3em}
+\parbox{\textwidth}{\footnotesize\textsuperscript{*}\textit{Note on Ablation Diagnostic Evaluation Protocol:} Table~\ref{tab:ablation_component_summary} reports single-seed diagnostic ablation runs under the active test-set evaluation classes to isolate individual component contributions under strictly controlled, identical conditions ($0.7150$ for Gotham active 5 classes, $0.8102$ for NF-ToN active classes, and $0.5337$ for NF-BoT vanilla sequence). The full operational ensemble performance on the complete benchmark distributions is reported in Tables~\ref{tab:gotham_benchmark}--\ref{tab:nfbot_benchmark}.}
+\end{table}
+
+\subsection{Ablation 3: Cross-Dataset Zero-Shot Transfer Matrix}
+\label{subsec:cross_dataset_transfer}
+
+To assess out-of-distribution generalization, we perform cross-dataset zero-shot transfer across all three benchmarks. The full end-to-end MC-STGAT-IDS model (the MoCo-pretrained spatial GAT encoder, the shared NetFlow structural projection layers, the TFT temporal sequence backbone and the binary classification head) trained on the source domain is evaluated on the target domain with no target domain fine-tuning, no architecture adaptation and no exposure to target ground-truth labels. Table \ref{tab:cross_dataset_transfer} shows the full 3x3 transfer matrix.
+
+\noindent\textbf{Cell Evaluation Protocol Distinction:} We distinguish the evaluation protocol across matrix cells:
+\begin{itemize}
+\item Diagonal cells (i = j): Full in-domain supervised models, trained and evaluated on the same benchmark dataset, using the source-calibrated transfer thresholds as given in Table \ref{tab:threshold_provenance} (tau = 0.3247 for Gotham, tau = 0.4940 for NF-ToN and tau = 0.7955 for NF-BoT) to establish consistent source baseline operating points for the cross-domain transfer comparisons rather than in-domain validation optimal points (the NF-BoT diagonal is evaluating the canonical vanilla TFT sequence configuration at tau = 0.7955 for cross-domain architectural parity; Gotham achieves 0.9958 Binary F1 at both tau = 0.4874 and tau = 0.3247). \item Off-diagonal cells ($i \neq j$): Zero-shot full model transfer: the frozen source domain spatial GAT encoder, shared NetFlow feature projection, TFT temporal backbone and binary classification head are evaluated on the target domain sequences using the source domain decision threshold tau as-is, with no target fine-tuning, no threshold recalibration and no parameter updates.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\caption{Cross-Dataset Zero-Shot Transfer Matrix}
+\label{tab:cross_dataset_transfer}
+\begin{tabularx}{\textwidth}{@{} >{\bfseries}p{3.5cm} >{\raggedright\arraybackslash}p{3.2cm} *{4}{>{\centering\arraybackslash}X} @{}}
+\toprule
+\textbf{Source Pretrained Model} & \textbf{Target Evaluation Dataset} & \shortstack{\textbf{ROC-}\\\textbf{AUC} $\uparrow$} & \shortstack{\textbf{PR-}\\\textbf{AUC} $\uparrow$} & \shortstack{\textbf{Binary}\\\textbf{F1} $\uparrow$} & \shortstack{\textbf{Threshold}\\\scriptsize($\tau$)} \\
+\midrule
+\multirow{3}{*}{\shortstack[l]{\textbf{Gotham IoT}\\\textbf{(MoCo)}}} 
+& Gotham IoT & 0.9999 & 0.9999 & 0.9958 & 0.3247 \\
+& NF-ToN-IoT-v3 & 0.0764 & 0.7350 & 0.1322 & 0.3247 \\
+& NF-BoT-IoT-v3 & 0.6322 & 0.7550 & 0.7526 & 0.3247 \\
+\midrule
+\multirow{3}{*}{\shortstack[l]{\textbf{NF-ToN-IoT-v3}\\\textbf{(MoCo)}}} 
+& Gotham IoT & 0.2720 & 0.1903 & 0.2574 & 0.4940 \\
+& NF-ToN-IoT-v3 & 0.9847 & 0.9979 & 0.9774 & 0.4940 \\
+& NF-BoT-IoT-v3 & 0.1013 & 0.5251 & 0.8006 & 0.4940 \\
+\midrule
+\multirow{3}{*}{\shortstack[l]{\textbf{NF-BoT-IoT-v3}\\\textbf{(MoCo)}}} 
+& Gotham IoT & 0.4351 & 0.3228 & 0.1406 & 0.7955 \\
+& NF-ToN-IoT-v3 & \textbf{0.9117} & \textbf{0.9869} & \textbf{0.9415} & 0.7955 \\
+& NF-BoT-IoT-v3 & 0.7499 & 0.8023 & 0.7605 & 0.7955 \\
+\bottomrule
+\end{tabularx}
+\vspace{0.3em}
+\parbox{\textwidth}{\footnotesize\textit{Note:} All entries evaluate the full end-to-end MC-STGAT-IDS pipeline (frozen MoCo spatial GAT encoder, shared NetFlow feature projection, TFT sequence backbone, and binary classification head) trained on the source benchmark and deployed to the target benchmark. Diagonal cells ($i = j$) are scored in-domain using the source-calibrated transfer thresholds documented in the Eval Threshold column and Table~\ref{tab:threshold_provenance} ($\tau = 0.3247$ Gotham source, $\tau = 0.4940$ NF-ToN source, $\tau = 0.7955$ NF-BoT source). Off-diagonal cells ($i \neq j$) reuse the same source model and source threshold unchanged, without target fine-tuning, threshold recalibration, or target label exposure. ROC-AUC and PR-AUC are threshold-independent.}
+\end{table}
+
+The cross-domain results reveal two principal scientific findings:
+\begin{enumerate}
+    \item \textbf{Selective Cross-Dataset Transfer and Unresolved Mechanism:} Pretraining on NF-BoT yields strong zero-shot generalization when applied to NF-ToN ($\text{ROC-AUC} = 0.9117$, $\text{PR-AUC} = 0.9869$, $\text{Binary } F_1 = 0.9415$). This is the only one of the six directional transfer pairs to succeed. The shared NetFlow v3 schema is not sufficient to explain this success, as all three benchmarks map to the same 7/10/28 feature schema and the other five pairs still fail. Shared provenance is a possible explanation (both NF-BoT and NF-ToN were generated on UNSW Canberra testbeds), but the measured distributional distances do not support this: NF-ToN is structurally closer to Gotham (KS $0.484$, MMD $0.277$) than to NF-BoT (KS $0.576$, MMD $0.325$), yet it is NF-BoT that transfers. Because distributional distance in the structural features does not predict which pair will transfer, the exact mechanism remains unexplained. Standardized NetFlow schemas therefore cannot be assumed to guarantee zero-shot transfer across different network installations.
+    \item \textbf{Domain Prior Shift and Threshold Inversion:} Conversely, zero-shot transfer between radically different network architectures without target-domain recalibration leads to below-chance discrimination ($\text{ROC} < 0.5$) in four of the six off-diagonal pairs: Gotham $\to$ NF-ToN ($\text{ROC} = 0.0764$), NF-ToN $\to$ NF-BoT ($\text{ROC} = 0.1013$), NF-ToN $\to$ Gotham ($\text{ROC} = 0.2720$), and NF-BoT $\to$ Gotham ($\text{ROC} = 0.4351$), with Gotham $\to$ NF-BoT achieving only weak positive transfer ($\text{ROC} = 0.6322$). This reflects a domain prior shift arising from vastly different traffic volume scaling between synthetic IoT testbeds and emulated enterprise testbeds: high-volume benign background traffic in emulated enterprise testbeds resembles the traffic volumes seen in synthetic attack bursts, causing classifier scores to invert relative to the source-domain threshold. This is offered as a plausible mechanism rather than a causally isolated cause, as no ablation was performed to confirm that below-chance ROC was specifically due to volume-scale inversion. Because ROC-AUC is threshold-free, recalibrating the decision threshold cannot resolve this; the below-chance behavior reflects a mismatch in sign and class prior between source and target domains. Inverting the score after observing that $\text{ROC} < 0.5$ would require target labels and is unavailable in deployment; doing so would also be circular, using evidence of retained separability to justify the inversion. The correct interpretation is that zero-shot transfer in these domain pairs fails and that target-domain validation data is required prior to any claim of transfer.
+\end{enumerate}
+
+\subsection{Ablation 4: Spatial Encoder Objective Ablation (Random vs. Supervised vs. MoCo)}
+\label{subsec:spatial_encoder_ablation}
+
+To determine whether the detection and attribution performance of MC-STGAT-IDS is due to the self-supervised MoCo contrastive pretraining per se or to the architectural inductive bias of the 3-layer GAT encoder, we evaluate the frozen spatial representations under three initialization objectives across two standard regimes: (1) isolated snapshot linear probes and (2) the full downstream spatio-temporal sequence pipeline (VSN + BiGRU + Interpretable Attention + Dense Highway + dual classification heads).
+
+The three spatial encoder initialization conditions are defined as:
+\begin{enumerate}
+    \item \textbf{Random-Init GAT Encoder:} A 3-layer GAT encoder ($D=128$, 4 heads, edge attributes) with randomly initialized Gaussian weights (untrained and frozen).
+    \item \textbf{Supervised GATv2 Baseline Encoder:} A GATv2 encoder with the same depth ($3$), hidden dimension ($D=128$), and head count ($4$) as MC-STGAT, trained end-to-end on snapshot classification with standard cross-entropy loss and frozen. The supervised weights are drawn directly from the GATv2 baseline classifier (\texttt{baseline\_checkpoints\_tftparity/\{ds\}\_gat\_best.pt}).
+    \item \textbf{MoCo Pretrained GAT Encoder:} The proposed self-supervised contrastive GAT encoder trained via MoCo~v2 ($K=4{,}096$, $\tau=0.07$) and frozen.
+\end{enumerate}
+
+Table \ref{tab:spatial_encoder_ablation} shows both the snapshot linear probe representations (Part A) and the full pipeline sequence integration results (Part B).
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Spatial Encoder Objective Ablation}
+\label{tab:spatial_encoder_ablation}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash\bfseries}p{2.4cm} >{\raggedright\arraybackslash}X >{\centering\arraybackslash}p{1.8cm} >{\centering\arraybackslash}p{1.8cm} >{\centering\arraybackslash}p{2.2cm} @{}}
+\toprule
+\textbf{Benchmark} & \textbf{Spatial Encoder Objective} & \textbf{ROC-AUC} $\uparrow$ & \textbf{Binary F1} $\uparrow$ & \textbf{Macro-F1} $\uparrow$ \\
+\midrule
+\multicolumn{5}{@{}l}{\textbf{Part A: Single-Snapshot Linear Probes (Evaluation of Frozen Spatial Representations Alone)\textsuperscript{\textdagger}}} \\
+\midrule
+\multirow{3}{*}{\shortstack[l]{\textbf{Gotham IoT}\\\textbf{2025}}} 
+& Random-Init GAT (Untrained) & 0.9843 & 0.9635 & 0.1348 \\
+& Supervised GATv2 Baseline Encoder & 0.9918 & 0.9606 & 0.0932 \\
+& Static GAT (MoCo Pretrained) & 0.9908 & 0.9608 & 0.1056 \\
+\midrule
+\multirow{3}{*}{\shortstack[l]{\textbf{NF-BoT-}\\\textbf{IoT-v3}}} 
+& Random-Init GAT (Untrained) & 0.8330 & 0.9018 & 0.6975 \\
+& Supervised GATv2 Baseline Encoder & 0.8146 & 0.8783 & 0.6643 \\
+& Static GAT (MoCo Pretrained) & 0.8259 & 0.8875 & 0.6877 \\
+\midrule
+\multirow{3}{*}{\shortstack[l]{\textbf{NF-ToN-}\\\textbf{IoT-v3}}} 
+& Random-Init GAT (Untrained) & 0.9659 & 0.9626 & 0.8145 \\
+& Supervised GATv2 Baseline Encoder & 0.9541 & 0.9618 & 0.8010 \\
+& Static GAT (MoCo Pretrained) & 0.9681 & 0.9620 & 0.8165 \\
+\midrule
+\multicolumn{5}{@{}l}{\textbf{Part B: Full Sequence Pipeline (VSN + BiGRU + Attention + Highway + Dual Heads on Gotham)}} \\
+\midrule
+\multirow{3}{*}{\shortstack[l]{\textbf{Gotham IoT}\\\textbf{Full Pipeline}}} 
+& Random-Init GAT Frozen + Full Sequence & 0.9820 & 0.9211 & 0.2255 (act) / 0.1316\textsuperscript{*} \\
+& Supervised GATv2 Frozen + Full Sequence & 0.4399 & 0.0000 & 0.1195 (act) / 0.0697\textsuperscript{*} \\
+& \textbf{MoCo Pretrained Frozen + Full Sequence} & \textbf{0.9993} & \textbf{0.9700} & \textbf{0.7263} (act) / \textbf{0.4237}\textsuperscript{*} \\
+\bottomrule
+\end{tabularx}
+\vspace{0.3em}
+\parbox{\textwidth}{\footnotesize\textsuperscript{\textdagger}\textbf{Linear Probe Disambiguation Box:} Four distinct linear readout protocols are reported across the thesis to answer specific architectural questions:
+(1)~\textit{Probe A (Threat Family Isolation Probe, Section~6.5.2):} $\text{Macro-}F_1 = 0.9787$. Evaluated on isolated multi-class attack partitions without benign class imbalance, measuring threat clustering within known attacks.
+(2)~\textit{Probe B (Joint Multi-Class Softmax Terminal Readout, Section~6.5.1):} $\text{Macro-}F_1 = 0.5103$ (raw argmax) / $0.2965$ (calibrated tripwire). Linear softmax head trained on terminal snapshot spatial embeddings ($t=10$) without sequence modeling.
+(3)~\textit{Probe C (Snapshot-Only Sequence Ablation, Table~\ref{tab:ablation_component_summary}):} $\text{Macro-}F_{1,\text{active}} = 0.6128$ (7-class $0.5401$), $\text{ROC} = 0.9960$, $\text{Binary } F_1 = 0.9705$. Single-snapshot ($L=1$) GAT evaluated on sequence test units at validation-optimal threshold $\tau = 0.4874$.
+(4)~\textit{Probe D (Standardized Snapshot Objective Probe, Table~\ref{tab:spatial_encoder_ablation} Part A):} $\text{Macro-}F_1 = 0.1056$, $\text{ROC} = 0.9908$, $\text{Binary } F_1 = 0.9608$. Standardized scikit-learn \texttt{LogisticRegression(class\_weight='balanced')} trained on snapshot graphs across all 7 classes without threshold search or sequence context.
+\textsuperscript{*}\textit{Part B reports both active-class Macro-F1 (excluding 0-support test classes) and all 7-class Macro-F1 at validation threshold $\tau = 0.4874$ (single seed); the primary benchmark ensemble achieves $0.6754$ test Macro-F1 ($0.7150$ active-class) at $\text{FNR}=0.0000$.}}
+\end{table}
+
+The empirical findings from Table \ref{tab:spatial_encoder_ablation} reveal the precise division of labour between spatial pretraining and temporal integration:
+\begin{itemize}
+\item Snapshot Separability vs. Sequence Viability: At the snapshot level (Part A), the linear probe discrimination is very similar across Random-Init (0.9843 ROC on Gotham), Supervised (0.9918 ROC) and MoCo Pretrained (0.9908 ROC). The random spatial graph projections do preserve a lot of the topological separation simply due to the connectivity of the graph neighborhoods. The snapshot separability is, however, very misleading in that the random projections do not structure the latent dimensions for temporal composition. \item Downstream sequence pipeline performance (Part B): When the same full spatio-temporal pipeline (VSN + BiGRU + Attention + Highway + dual heads) is trained on top of each of the frozen encoders, the contrast is very clear:
+    \begin{itemize}
+\item The Random-Init encoder achieves a mere 0.2255 Active Macro-F1 (0.1316 across all classes) and has an intrusion miss rate of $\text{FNR} = 11.76\%$ (missing 14 attack sequences) as opposed to $\text{FNR} = 5.04\%$ (single seed) and $\text{FNR} = 0.0000$ (primary ensemble) for MoCo. \item The Supervised GATv2 encoder completely degenerates when frozen for sequence modeling ($\text{Macro-}F_{1,\text{active}} = 0.1195$, $\text{Binary } F_1 = 0.0000$, $\text{FNR} = 100\%$). As the supervised cross-entropy on single snapshots overfits to the features of the majority of the snapshots, the resulting representations suffer from dimensional collapse. They are of no use for downstream temporal tracking. \item The MoCo Pretrained encoder allows the full pipeline to achieve 0.7263 Active Macro-F1 (0.4237 across all classes; 0.7150 active / 0.6754 operational benchmark), which is a $+50.08\text{ pp}$ Active Macro-F1 improvement over Random-Init (0.7263 vs 0.2255).
+    \end{itemize}
+\item Scientific Synthesis: MoCo pre-training prevents representation collapse and thus aids downstream kill-chain detection. It acts as a representation regulariser for temporal modeling rather than as a detector in its own right.
+\end{itemize}
