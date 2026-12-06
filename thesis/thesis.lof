@@ -1,30 +1,30 @@
 \addvspace {10\p@ }
 \addvspace {10\p@ }
 \addvspace {10\p@ }
-\contentsline {figure}{\numberline {3.1}{\ignorespaces Temporal Sliding Window Continuity Diagnostics}}{25}{figure.caption.17}%
-\contentsline {figure}{\numberline {3.2}{\ignorespaces Dynamic Graph Topological Distributions}}{26}{figure.caption.18}%
-\contentsline {figure}{\numberline {3.3}{\ignorespaces Pairwise NetFlow Feature Correlation Matrices}}{27}{figure.caption.19}%
-\contentsline {figure}{\numberline {3.4}{\ignorespaces Attack Family Class Distribution and Imbalance Across Benchmarks}}{28}{figure.caption.20}%
-\contentsline {figure}{\numberline {3.5}{\ignorespaces Continuous Temporal Traffic Progression Across Benchmarks}}{29}{figure.caption.21}%
-\contentsline {figure}{\numberline {3.6}{\ignorespaces Multi-Window Class Composition Across Sliding Window Sizes}}{30}{figure.caption.22}%
+\contentsline {figure}{\numberline {3.1}{\ignorespaces Temporal Sliding Window Continuity Diagnostics}}{24}{figure.caption.17}%
+\contentsline {figure}{\numberline {3.2}{\ignorespaces Dynamic Graph Topological Distributions}}{25}{figure.caption.18}%
+\contentsline {figure}{\numberline {3.3}{\ignorespaces Pairwise NetFlow Feature Correlation Matrices}}{26}{figure.caption.19}%
+\contentsline {figure}{\numberline {3.4}{\ignorespaces Attack Family Class Distribution and Imbalance Across Benchmarks}}{27}{figure.caption.20}%
+\contentsline {figure}{\numberline {3.5}{\ignorespaces Continuous Temporal Traffic Progression Across Benchmarks}}{28}{figure.caption.21}%
+\contentsline {figure}{\numberline {3.6}{\ignorespaces Multi-Window Class Composition Across Sliding Window Sizes}}{29}{figure.caption.22}%
 \addvspace {10\p@ }
-\contentsline {figure}{\numberline {4.1}{\ignorespaces Stage 1: Dynamic Graph Ingestion and Construction Pipeline}}{33}{figure.caption.24}%
-\contentsline {figure}{\numberline {4.2}{\ignorespaces Stage 2: GAT Encoder with MoCo Pretraining Framework}}{37}{figure.caption.29}%
-\contentsline {figure}{\numberline {4.3}{\ignorespaces Stage 3: Temporal Fusion Transformer with Dense Highway Bypass}}{42}{figure.caption.33}%
-\contentsline {figure}{\numberline {4.4}{\ignorespaces Stage 4: Joint Multi-Task Classification Heads}}{43}{figure.caption.34}%
-\contentsline {figure}{\numberline {4.5}{\ignorespaces Stage 5: Grounded Explainable AI Framework}}{45}{figure.caption.36}%
-\contentsline {figure}{\numberline {4.6}{\ignorespaces MC-STGAT-IDS End-to-End Five-Stage Pipeline Architecture}}{49}{figure.caption.37}%
+\contentsline {figure}{\numberline {4.1}{\ignorespaces Stage 1: Dynamic Graph Ingestion and Construction Pipeline}}{32}{figure.caption.24}%
+\contentsline {figure}{\numberline {4.2}{\ignorespaces Stage 2: GAT Encoder with MoCo Pretraining Framework}}{36}{figure.caption.29}%
+\contentsline {figure}{\numberline {4.3}{\ignorespaces Stage 3: Temporal Fusion Transformer with Dense Highway Bypass}}{41}{figure.caption.33}%
+\contentsline {figure}{\numberline {4.4}{\ignorespaces Stage 4: Joint Multi-Task Classification Heads}}{42}{figure.caption.34}%
+\contentsline {figure}{\numberline {4.5}{\ignorespaces Stage 5: Grounded Explainable AI Framework}}{44}{figure.caption.36}%
+\contentsline {figure}{\numberline {4.6}{\ignorespaces MC-STGAT-IDS End-to-End Five-Stage Pipeline Architecture}}{48}{figure.caption.37}%
 \addvspace {10\p@ }
 \addvspace {10\p@ }
-\contentsline {figure}{\numberline {6.1}{\ignorespaces Binary Detection Efficacy and Discrimination Across Benchmarks}}{62}{figure.caption.45}%
-\contentsline {figure}{\numberline {6.2}{\ignorespaces Multi-Class Threat Attribution and False Alarm Suppression Across Benchmarks}}{63}{figure.caption.46}%
+\contentsline {figure}{\numberline {6.1}{\ignorespaces Binary Detection Efficacy and Discrimination Across Benchmarks}}{61}{figure.caption.45}%
+\contentsline {figure}{\numberline {6.2}{\ignorespaces Multi-Class Threat Attribution and False Alarm Suppression Across Benchmarks}}{62}{figure.caption.46}%
 \contentsline {figure}{\numberline {6.3}{\ignorespaces Operational Superiority Triad Across Evaluation Benchmarks}}{63}{figure.caption.47}%
-\contentsline {figure}{\numberline {6.4}{\ignorespaces Dense Spatio-Temporal Highway Ablation on NF-BoT-IoT-v3}}{67}{figure.caption.50}%
-\contentsline {figure}{\numberline {6.5}{\ignorespaces MoCo v2 vs. BYOL Pretraining Comparison}}{72}{figure.caption.53}%
-\contentsline {figure}{\numberline {6.6}{\ignorespaces Operational Intrusion Detection Decision Matrices}}{74}{figure.caption.55}%
-\contentsline {figure}{\numberline {6.7}{\ignorespaces Classwise Sequence Attribution and Intrusion Interception Breakdown}}{75}{figure.caption.56}%
-\contentsline {figure}{\numberline {6.8}{\ignorespaces Normalized Multi-Class Confusion Matrices Across Benchmarks}}{78}{figure.caption.58}%
-\contentsline {figure}{\numberline {6.9}{\ignorespaces Per-Family Intrusion Detection Breakdown}}{79}{figure.caption.59}%
-\contentsline {figure}{\numberline {6.10}{\ignorespaces Integrated Gradients Feature Attribution on Gotham IoT}}{84}{figure.caption.63}%
+\contentsline {figure}{\numberline {6.4}{\ignorespaces Dense Spatio-Temporal Highway Ablation on NF-BoT-IoT-v3}}{66}{figure.caption.50}%
+\contentsline {figure}{\numberline {6.5}{\ignorespaces MoCo v2 vs. BYOL Pretraining Comparison}}{71}{figure.caption.53}%
+\contentsline {figure}{\numberline {6.6}{\ignorespaces Operational Intrusion Detection Decision Matrices}}{73}{figure.caption.55}%
+\contentsline {figure}{\numberline {6.7}{\ignorespaces Classwise Sequence Attribution and Intrusion Interception Breakdown}}{74}{figure.caption.56}%
+\contentsline {figure}{\numberline {6.8}{\ignorespaces Normalized Multi-Class Confusion Matrices Across Benchmarks}}{77}{figure.caption.58}%
+\contentsline {figure}{\numberline {6.9}{\ignorespaces Per-Family Intrusion Detection Breakdown}}{78}{figure.caption.59}%
+\contentsline {figure}{\numberline {6.10}{\ignorespaces Integrated Gradients Feature Attribution on Gotham IoT}}{83}{figure.caption.63}%
 \addvspace {10\p@ }
 \addvspace {10\p@ }
